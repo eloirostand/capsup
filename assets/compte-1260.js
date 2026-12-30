@@ -1,5 +1,5 @@
-/* CapSup v109 — comptes : favoris et suivi des vœux, bilans, invitations, abonnements. Parle à /api/compte (session dans un cookie non lisible ici).
-   Les tâches Parcoursup, les rappels et les lettres sont dans plan-1240.js, chargé à l'ouverture de l'espace.
+/* CapSup v111 — comptes : favoris et suivi des vœux, bilans, invitations, abonnements. Parle à /api/compte (session dans un cookie non lisible ici).
+   Les tâches Parcoursup, les rappels et les lettres sont dans plan-1260.js (écriture guidée : pas-1260.js), chargé à l'ouverture de l'espace.
    Sans compte, les favoris restent dans ce navigateur ; ils rejoignent le compte à l'inscription ou à la connexion. */
 /* Icônes : invisibles tant que leur police n'est pas prête (sinon leur nom s'affiche en toutes lettres) */
 if (document.fonts && document.fonts.load) document.fonts.load('24px "Material Symbols Outlined"').then(function (f) { if (f.length) document.documentElement.classList.add("cs-icones"); }, function () {});
@@ -95,7 +95,7 @@ else document.documentElement.classList.add("cs-icones");
   /* ---------- invitation à créer un compte : encadré et section de l'accueil ---------- */
   function mesurer(n, d) { try { if (window.umami && umami.track) umami.track(n, d); } catch (e) {} }
   // icône, titre, détail, couleur. L'encadré montre les 3 premiers, l'accueil les montre tous.
-  var ATOUTS = [["fact_check", "Tes tâches, vœu par vœu", "Quoi faire et avant quelle date, les plus urgentes en premier.", 0], ["edit_note", "Tes lettres de motivation", "Un espace pour les écrire, avec des questions pour démarrer.", 2], ["event", "Tes dates et tes rappels", "Compte à rebours, portes ouvertes, oraux, et des emails au choix.", 1],
+  var ATOUTS = [["fact_check", "Tes tâches, vœu par vœu", "Quoi faire et avant quelle date, les plus urgentes en premier.", 0], ["edit_note", "Tes lettres de motivation", "Écris-les pas à pas, avec des conseils et des exemples.", 2], ["event", "Tes dates et tes rappels", "Compte à rebours, portes ouvertes, oraux, et des emails au choix.", 1],
     ["favorite", "Tes vœux suivis", "Un statut et une note privée pour chacun.", 0], ["assignment", "Tes bilans gardés", "Relis-les quand tu veux, sur tous tes appareils.", 2], ["group", "Ta liste à montrer", "Un lien pour tes proches, sans tes notes ni tes lettres.", 3]];
   function atouts(n) { return h("ul", { cls: "inv-at" }, ATOUTS.slice(0, n).map(function (a, i) { return h("li", { style: "--i:" + i }, h("span", { cls: "inv-i inv-i" + a[3] }, ic(a[0])), h("div", null, h("strong", null, a[1]), h("span", null, a[2]))); })); }
   // Aperçu animé de l'espace : un exemple, sans donnée réelle
@@ -153,7 +153,7 @@ else document.documentElement.classList.add("cs-icones");
       if (document.hidden) return; s++;
       var v = vuInvit(); if (v.n >= 3 || (v.n && Date.now() - v.t < (v.n > 1 ? 30 : 14) * 864e5)) return clearInterval(t);
       if (!(s >= 12 && geste) && !(favs.length >= 2 && favs.length > depart)) return;
-      if (/^#(compte|liste|bilan|mon-bilan|avis|contact|mentions-legales|politique-de-confidentialite|charte-de-neutralite)/.test(location.hash) || /^\/avis/.test(location.pathname)) return;
+      if (/^#(compte|liste|bilan|mon-bilan|avis|contact|mentions-legales|politique-de-confidentialite|charte-de-neutralite)/.test(location.hash) || /^\/avis/.test(location.pathname) || document.body.classList.contains("g-ecrit")) return;
       var a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || document.querySelector('[role="dialog"],dialog[open],header [aria-expanded="true"],.cs-bulle')) return;
       inviter();
     }, 1000);
@@ -267,17 +267,18 @@ else document.documentElement.classList.add("cs-icones");
   var planCharge = null;
   function chargerPlan() {
     return planCharge = planCharge || new Promise(function (ok) {
-      var s = h("script", { src: "/assets/plan-1240.js" });
+      var s = h("script", { src: "/assets/plan-1260.js" }), g = h("script", { src: "/assets/pas-1260.js" });
       s.onload = function () { try { P = window.csPlan({ h: h, ic: ic, btn: btn, api: api, coche: coche, bulle: bulle, reussite: reussite, logo: logo, fiche: fiche, doux: doux, dateFr: dateFr, garder: garder,
         etat: function (j) { if (j) { if (j.suivi) suivi = j.suivi; if (j.lettres) lettres = j.lettres; } return { U: U, favs: favs, suivi: suivi, lettres: lettres }; },
         nav: function () { return nav; }, montrer: function (o) { espace.montrer(o); }, retour: function () { onglet = "etapes"; espace.montrer("etapes"); }, poser: function (e) { espace.poser(e); } }); } catch (e) { planCharge = null; } ok(); }; // en cas d'échec, le reste de l'espace s'ouvre quand même
-      s.onerror = function () { planCharge = null; s.remove(); ok(); };
-      document.head.appendChild(s);
+      g.onerror = s.onerror = function () { planCharge = null; g.remove(); s.remove(); ok(); };
+      g.onload = function () { document.head.appendChild(s); };
+      document.head.appendChild(g);
     });
   }
 
   /* ---------- espace personnel ---------- */
-  var onglet = "favoris";
+  var onglet = lire("cs_guide_texte") ? "etapes" : "favoris"; // un brouillon venu d'un guide attend d'être rangé
   function espace() {
     if (!vue || !U) return;
     if (!P && !espace.essai) { espace.essai = 1; pose(h("div", { cls: "cpt-att" }, h("span", { cls: "cpt-rond" }), "Ouverture de ton espace…")); return chargerPlan().then(espace); }

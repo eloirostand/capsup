@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-<url><loc>https://capsup.org/</loc><lastmod>2026-10-26</lastmod><priority>1.0</priority></url>
+<url><loc>https://capsup.org/</loc><lastmod>2026-12-30</lastmod><priority>1.0</priority></url>
+  <url><loc>https://capsup.org/guides/</loc><lastmod>2026-12-30</lastmod><priority>0.9</priority></url>
+  <url><loc>https://capsup.org/lettre-de-motivation-parcoursup/</loc><lastmod>2026-12-30</lastmod><priority>0.9</priority></url>
+  <url><loc>https://capsup.org/activites-centres-interet-parcoursup/</loc><lastmod>2026-12-30</lastmod><priority>0.8</priority></url>
+  <url><loc>https://capsup.org/voeux-parcoursup/</loc><lastmod>2026-12-30</lastmod><priority>0.9</priority></url>
+  <url><loc>https://capsup.org/calendrier-parcoursup/</loc><lastmod>2026-12-30</lastmod><priority>0.9</priority></url>
+  <url><loc>https://capsup.org/bilan-orientation/</loc><lastmod>2026-12-30</lastmod><priority>0.8</priority></url>
+  <url><loc>https://capsup.org/comparateur-formations/</loc><lastmod>2026-12-30</lastmod><priority>0.8</priority></url>
+  <url><loc>https://capsup.org/methodologie/</loc><lastmod>2026-12-30</lastmod><priority>0.5</priority></url>
+  <url><loc>https://capsup.org/plan-du-site/</loc><lastmod>2026-12-30</lastmod><priority>0.5</priority></url>
 <url><loc>https://capsup.org/formations/</loc><lastmod>2026-11-11</lastmod><priority>0.9</priority></url>
 <url><loc>https://capsup.org/formations/droit-assas/</loc><lastmod>2026-10-19</lastmod><priority>0.7</priority></url>
 <url><loc>https://capsup.org/formations/eco-gestion-assas/</loc><lastmod>2026-10-19</lastmod><priority>0.7</priority></url>
@@ -139,7 +148,6 @@
 <url><loc>https://capsup.org/formations/licence-maths-info-sorbonne/</loc><lastmod>2026-11-04</lastmod><priority>0.7</priority></url>
 <url><loc>https://capsup.org/formations/bts-sio-lycee-turgot/</loc><lastmod>2026-11-04</lastmod><priority>0.7</priority></url>
 <url><loc>https://capsup.org/formations/double-licence-maths-info-paris-cite/</loc><lastmod>2026-11-04</lastmod><priority>0.7</priority></url>
-<url><loc>https://capsup.org/calendrier-parcoursup/</loc><lastmod>2026-11-04</lastmod><priority>0.8</priority></url>
 <url><loc>https://capsup.org/formations/cpge-mpsi-dumont-durville/</loc><lastmod>2026-11-09</lastmod><priority>0.7</priority></url>
 <url><loc>https://capsup.org/formations/cpge-pcsi-dumont-durville/</loc><lastmod>2026-11-09</lastmod><priority>0.7</priority></url>
 <url><loc>https://capsup.org/formations/cpge-mpsi-thiers/</loc><lastmod>2026-11-09</lastmod><priority>0.7</priority></url>

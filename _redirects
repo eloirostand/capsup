@@ -1,4 +1,4 @@
 # Ancien domaine Netlify -> domaine principal (SEO : une seule adresse indexée)
 https://capsup.netlify.app/*  https://capsup.org/:splat  301!
-/netlify/*  /index.html  404!
-/*    /index.html   200
+# Le code des fonctions n'est pas une page. Toute autre adresse inconnue reçoit 404.html (réponse 404).
+/netlify/*  /404.html  404!

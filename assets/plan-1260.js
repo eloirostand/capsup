@@ -1,5 +1,6 @@
-/* CapSup v109 — plan Parcoursup du compte : tâches par formation, dossier, rappels personnels et atelier des lettres.
+/* CapSup v111 — plan Parcoursup du compte : tâches par formation, dossier, rappels personnels et atelier des lettres.
    Chargé par compte.js quand un élève connecté ouvre son espace. Les lettres sont écrites par l'élève : aucun texte n'est généré ici.
+   L'écriture guidée (pas-1260.js) est la même que dans les guides publics ; un brouillon commencé là-bas se range ici.
    Règles reprises des documents officiels Parcoursup (fiches élève « lettre de motivation » et « activités », FAQ « Compléter son dossier », présentation 2027). */
 window.csPlan = function (O) {
   "use strict";
@@ -129,9 +130,17 @@ window.csPlan = function (O) {
         return h("li", null, c, h("button", { type: "button", cls: "pl-x", "aria-label": "Supprimer : " + r.t, on: { click: function () { env({ suppr: true }).then(function () { rRap(); rPrio(); }, function (e) { bulle(e.message); }); } } }, ic("close")));
       })) : null, P.some(function (r) { return r.d && !r.ok; }) ? h("button", { type: "button", cls: "inv-lien pl-ics", on: { click: agenda } }, ic("calendar_add_on"), "Ajouter mes rappels datés à mon agenda") : null);
     }
-    function tout() { rPrio(); rForm(); rDos(); rTextes(); rRap(); }
+    var zB = h("div");
+    function rBrouillon() {
+      var x = venu(), F = suivies(); if (!x) return zB.replaceChildren();
+      function ranger(id) { atelier(id, x); }
+      mettre(zB, h("section", { cls: "cpt-bloc pl-venu" }, h("div", null, h("span", { cls: "pl-i" }, ic("edit_note")), h("div", null, h("h2", null, ACT[x.type] ? "Ton texte du guide est prêt à ranger" : "À quelle formation est destinée ta lettre ?"), h("p", null, "« " + x.t.slice(0, 110).trim() + (x.t.length > 110 ? "…" : "") + " »"))),
+        h("div", { cls: "pl-venu-l" }, ACT[x.type] ? btn("Ranger dans « " + ACT[x.type].t + " »", function () { ranger(x.type); }, "cpt-p") : F.length ? F.map(function (f) { return h("button", { type: "button", cls: "pl-choix", on: { click: function () { ranger(f.id); } } }, h("strong", null, f.name), h("small", null, f.university)); }) : [h("p", null, "Ajoute d'abord la formation à tes favoris. Ton brouillon t'attend ici, sur cet appareil."), btn("Trouver la formation", function () { O.nav().aller("explorer"); }, "cpt-p", "search")]),
+        h("button", { type: "button", cls: "cpt-lien cpt-rouge", on: { click: function (ev) { var b = ev.currentTarget; if (!b.dataset.s) { b.dataset.s = 1; b.textContent = "Confirmer la suppression"; return; } venu(null); rBrouillon(); } } }, "Supprimer ce brouillon")));
+    }
+    function tout() { rBrouillon(); rPrio(); rForm(); rDos(); rTextes(); rRap(); }
     tout();
-    return h("div", { cls: "pl" }, h("div", { cls: "cpt-deux" }, jourJ, zP),
+    return h("div", { cls: "pl" }, zB, h("div", { cls: "cpt-deux" }, jourJ, zP),
       h("section", null, entete("Mes formations", suivies().length ? "Une formation à étudier a une seule tâche. Passe-la en vœu pour voir les autres." : null), zF),
       h("div", { cls: "cpt-deux" }, h("section", { cls: "cpt-bloc", id: "pl-dossier" }, h("div", { cls: "cpt-et-h" }, h("h2", null, "Mon dossier"), cD), zD),
         h("div", { cls: "pl-col" }, h("section", { cls: "cpt-bloc", id: "pl-rappels" }, h("h2", null, "Mes rappels"), zR),
@@ -184,11 +193,18 @@ window.csPlan = function (O) {
   function secours(id, v, m) { try { v === undefined ? sessionStorage.removeItem(cle(id)) : sessionStorage.setItem(cle(id), JSON.stringify({ u: S().U.email, t: v, m: m })); } catch (e) {} }
   function repris(id) { try { var x = JSON.parse(sessionStorage.getItem(cle(id)) || "null"); return x && x.u === S().U.email ? x : null; } catch (e) { return null; } }
 
-  function atelier(id) {
+  // Brouillon écrit sur un guide public avant d'ouvrir l'espace : gardé dans ce navigateur jusqu'à ce qu'il soit rangé
+  function venu(v) { try { if (v === null) return localStorage.removeItem("cs_guide_texte"); var x = JSON.parse(localStorage.getItem("cs_guide_texte") || "null"); return x && typeof x.t === "string" && x.t.trim() ? x : null; } catch (e) { return null; } }
+  // Notes de l'écriture guidée : dans cet onglet, pour ce compte seulement. Le texte, lui, est enregistré avec la lettre.
+  function notes(id, v) { try { var k = "cs_pas_" + id; if (v === null) return sessionStorage.removeItem(k); if (v) return sessionStorage.setItem(k, JSON.stringify({ u: S().U.email, st: v })); var x = JSON.parse(sessionStorage.getItem(k) || "null"); return x && x.u === S().U.email ? x.st : null; } catch (e) { return null; } }
+  // Un texte déjà écrit retrouve sa place, paragraphe par paragraphe, sans rien perdre
+  function decouper(t, n) { var P = t.trim().split(/\n{2,}/).filter(function (x) { return x.trim(); }); return P.length <= n ? P : P.slice(0, n - 2).concat(P.slice(n - 2, -1).join("\n\n"), P[P.length - 1]); }
+
+  function atelier(id, imp) {
     var attente = h("div", { cls: "cpt-att" }, h("span", { cls: "cpt-rond" }), "Ouverture de ton texte…"); O.poser(attente);
-    api("lettres").then(function (j) { textes = j.lettres; if (attente.isConnected) O.poser(editeur(id)); }, function (e) { if (attente.isConnected) { bulle(e.message); O.retour(); } });
+    api("lettres").then(function (j) { textes = j.lettres; if (attente.isConnected) O.poser(editeur(id, imp)); }, function (e) { if (attente.isConnected) { bulle(e.message); O.retour(); } });
   }
-  function editeur(id) {
+  function editeur(id, imp) {
     var A = ACT[id], f = !A && fiche(id), L = textes[id] || { t: "", s: "", m: 0 }, r = repris(id), rep = !!r && r.t !== L.t, base = rep ? r.m : L.m, // version de départ du brouillon : le serveur signale s'il y en a une plus récente
       statut = L.s, envoye = L.t, minuteur, cours = null, supprime = false;
     var zone = h("textarea", { cls: "pl-zone", id: "pl-zone", maxlength: LIMITE, spellcheck: "true", lang: "fr", placeholder: A ? "Commence par un exemple concret…" : "Commence par ce qui t'a donné envie de cette formation…" }); zone.value = rep ? r.t : L.t;
@@ -222,7 +238,7 @@ window.csPlan = function (O) {
     function conflit(c) {
       dire("Deux versions", "non"); clearTimeout(minuteur);
       alerte.replaceChildren(h("div", { cls: "pl-conf", role: "alert" }, h("strong", null, "Ce texte a été modifié sur un autre appareil"), h("p", null, "Choisis la version à garder. L'autre sera remplacée."), h("blockquote", null, c.t.trim() ? c.t.slice(0, 260) + (c.t.length > 260 ? "…" : "") : "(vide)"),
-        h("div", { cls: "cpt-duo" }, btn("Garder mon texte", function () { envoyer(true); }, "cpt-p"), btn("Prendre l'autre", function () { zone.value = envoye = c.t; statut = c.s; base = c.m; textes[id] = c; secours(id); alerte.replaceChildren(); rEtats(); maj(); dire("Enregistré", "ok"); }, "cpt-s"))));
+        h("div", { cls: "cpt-duo" }, btn("Garder mon texte", function () { envoyer(true); }, "cpt-p"), btn("Prendre l'autre", function () { zone.value = envoye = c.t; statut = c.s; base = c.m; textes[id] = c; secours(id); alerte.replaceChildren(); rEtats(); maj(); dire("Enregistré", "ok"); mode("libre"); }, "cpt-s"))));
     }
     function inserer(x) { var a = zone.selectionStart, b = zone.selectionEnd, v = zone.value, esp = a && !/\s$/.test(v.slice(0, a)) ? " " : ""; if (v.length + x.length + 2 > LIMITE) return; zone.setRangeText(esp + x, a, b, "end"); zone.focus(); zone.dispatchEvent(new Event("input", { bubbles: true })); }
     zone.addEventListener("input", function () { secours(id, zone.value, base); if (statut === "relue" || statut === "non") { statut = ""; rEtats(); } dire("…"); maj(); if (!alerte.firstChild) planifier(); });
@@ -230,17 +246,37 @@ window.csPlan = function (O) {
 
     var cop = btn("Copier le texte", function () { (navigator.clipboard ? navigator.clipboard.writeText(zone.value) : Promise.reject()).then(function () { bulle("Texte copié"); }, function () { zone.focus(); zone.select(); bulle("Copie le texte sélectionné"); }); }, "cpt-p", "content_copy");
     var relire = navigator.share ? btn("Faire relire", function () { if (!zone.value.trim()) return bulle("Écris d'abord ton texte."); navigator.share({ text: zone.value }).catch(function () {}); }, "cpt-s", "send") : null;
-    var sup = h("button", { type: "button", cls: "cpt-lien cpt-rouge", on: { click: function () { if (!sup.dataset.s) { sup.dataset.s = 1; sup.textContent = "Confirmer la suppression"; return; } var t = zone.value, s = statut; clearTimeout(minuteur); zone.value = ""; statut = ""; envoyer(true).then(function (ok) { if (ok) { supprime = true; secours(id); O.retour(); bulle("Texte supprimé"); } else { zone.value = t; statut = s; rEtats(); maj(); } }); } } }, "Supprimer ce texte");
+    var sup = h("button", { type: "button", cls: "cpt-lien cpt-rouge", on: { click: function () { if (!sup.dataset.s) { sup.dataset.s = 1; sup.textContent = "Confirmer la suppression"; return; } var t = zone.value, s = statut; clearTimeout(minuteur); zone.value = ""; statut = ""; envoyer(true).then(function (ok) { if (ok) { supprime = true; secours(id); notes(id, null); O.retour(); bulle("Texte supprimé"); } else { zone.value = t; statut = s; rEtats(); maj(); } }); } } }, "Supprimer ce texte");
     var C = f ? citables(f) : [], X = f ? extraits(f) : [], dv = f && (f.legacy || {}).date_verification;
     enCours = { vider: function () { clearTimeout(minuteur); if (!supprime && !alerte.firstChild && zone.value !== envoye) return envoyer(); }, partir: function () { if (!supprime && !alerte.firstChild && zone.value !== envoye) api("lettre", { id: id, texte: zone.value, statut: statut, m: base }, true).catch(function () {}); } };
     rEtats(); maj(); dire(L.t ? "Enregistré" : "", "ok"); if (rep) { dire("Texte récupéré", "ok"); planifier(); }
 
-    return h("div", { cls: "pl-at" }, h("div", { cls: "pl-at-h" }, h("button", { type: "button", cls: "cpt-ret", "aria-label": "Retour à mes tâches", on: { click: function () { O.retour(); } } }, ic("arrow_back")), h("div", null, h("h2", { tabindex: "-1" }, A ? A.t : "Ma lettre de motivation"), h("p", null, A ? "Rubrique « Activités et centres d'intérêt »" : f ? f.name + " · " + f.university : "Formation retirée du catalogue"))),
-      h("div", { cls: "pl-at-g" }, h("section", { cls: "cpt-bloc pl-ed" }, alerte, h("div", { cls: "pl-cpt" }, h("label", { for: "pl-zone" }, cpt, " sur 1 500 caractères"), sauve), h("div", { cls: "cpt-et-b" }, jauge), zone, etats, ctl, h("div", { cls: "pl-act" }, cop, relire, sup)),
+    /* deux façons d'écrire le même texte : guidée ou libre */
+    var n = A ? 3 : 4, zPas = h("section", { cls: "cpt-bloc pl-pas" }), zLib, modes = h("div", { cls: "pl-mode", role: "group", "aria-label": "Façon d'écrire" }), demande = h("div"), zSau = h("div", null, sauve), zEta = h("div", null, etats);
+    function ecrireZone(t) { if (t === zone.value.trim()) return; zone.value = t; zone.dispatchEvent(new Event("input", { bubbles: true })); }
+    function guide() {
+      var st = notes(id) || { e: 0, n: {}, p: [], c: {} }; if ((st.p || []).map(function (x) { return (x || "").trim(); }).filter(Boolean).join("\n\n") !== zone.value.trim()) st.p = decouper(zone.value, n);
+      zPas.replaceChildren(window.csPas({ type: A ? "act" : "lettre", rubrique: A && window.csPas.RUBRIQUES[id], nom: f ? f.name : "", cours: C, extraits: X.map(function (x) { return x + (/[.!?…]$/.test(x) ? "" : "."); }), dire: bulle,
+        lire: function () { return st; }, ecrire: function (s, t) { notes(id, s); if (t.length <= LIMITE) ecrireZone(t); },
+        fin: function (t, s, b, copier) { return [b(A ? "Voir mon texte" : "Voir ma lettre", function () { mode("libre"); }, "cpt-p", "edit_note"), b("Copier", copier, "cpt-s", "content_copy")]; } }));
+    }
+    function mode(m) {
+      var p = m === "pas"; if (p) guide(); zPas.hidden = !p; zLib.hidden = p;
+      if (p) zPas.append(h("div", { cls: "pl-pas-b" }, etats, sauve)); else { zEta.append(etats); zSau.append(sauve); }
+      modes.replaceChildren.apply(modes, [["pas", "format_list_numbered", "Pas à pas"], ["libre", "edit_note", "Écrire librement"]].map(function (x) { return h("button", { type: "button", "aria-pressed": String(x[0] === m), on: { click: function () { mode(x[0]); } } }, ic(x[1]), x[2]); }));
+    }
+    function importer(t) { ecrireZone(t); if (imp.st) notes(id, imp.st); venu(null); demande.replaceChildren(); mode("libre"); bulle("Ton brouillon est rangé"); }
+
+    var page = h("div", { cls: "pl-at" }, h("div", { cls: "pl-at-h" }, h("button", { type: "button", cls: "cpt-ret", "aria-label": "Retour à mes tâches", on: { click: function () { O.retour(); } } }, ic("arrow_back")), h("div", null, h("h2", { tabindex: "-1" }, A ? A.t : "Ma lettre de motivation"), h("p", null, A ? "Rubrique « Activités et centres d'intérêt »" : f ? f.name + " · " + f.university : "Formation retirée du catalogue"))),
+      demande, h("div", { cls: "pl-mode-l" }, modes, h("a", { href: A ? "/activites-centres-interet-parcoursup/" : "/lettre-de-motivation-parcoursup/", target: "_blank", rel: "noopener" }, ic("menu_book"), "Conseils et méthode")), alerte, zPas,
+      zLib = h("div", { cls: "pl-at-g" }, h("section", { cls: "cpt-bloc pl-ed" }, h("div", { cls: "pl-cpt" }, h("label", { for: "pl-zone" }, cpt, " sur 1 500 caractères"), zSau), h("div", { cls: "cpt-et-b" }, jauge), zone, zEta, ctl, h("div", { cls: "pl-act" }, cop, relire, sup)),
         h("aside", { cls: "pl-aide" }, h("section", { cls: "cpt-bloc" }, h("h2", null, "Des questions pour démarrer"), h("ol", { cls: "pl-q" }, (A ? A.q : QL).map(function (q) { return h("li", null, h("strong", null, q[0]), h("span", null, q[1])); })), A ? null : h("p", null, "Structure conseillée par Parcoursup : une phrase d'introduction, un développement, une phrase de conclusion.")),
           C.length ? h("section", { cls: "cpt-bloc" }, h("h2", null, "Au programme"), h("p", null, "Touche un cours pour le citer dans ta lettre."), h("div", { cls: "pl-puces" }, C.map(function (x) { return h("button", { type: "button", on: { click: function () { inserer(x); } } }, x); }))) : null,
           X.length ? h("section", { cls: "cpt-bloc" }, h("h2", null, "Ce que dit notre fiche"), h("ul", { cls: "pl-ex" }, X.map(function (x) { return h("li", null, x + (/[.!?…]$/.test(x) ? "" : ".")); })), dv ? h("p", null, "Vérifié le " + (O.dateFr(dv) || dv) + ". Relis la fiche Parcoursup 2027.") : null) : null,
           h("section", { cls: "cpt-bloc pl-ia" }, ic("info"), h("p", null, A ? "Relis-toi et fais relire ce texte par un proche ou un professeur." : "Parcoursup demande d'éviter ChatGPT et les outils équivalents. CapSup t'aide à trouver tes idées, mais n'écrit pas à ta place.")))));
+    if (imp && zone.value.trim() && zone.value.trim() !== imp.t.trim()) demande.replaceChildren(h("div", { cls: "pl-conf", role: "alert" }, h("strong", null, "Il y a déjà un texte ici"), h("p", null, "Que faire du brouillon écrit sur le guide ?"), h("div", { cls: "cpt-duo" }, btn("L'ajouter à la suite", function () { var t = zone.value.trim() + "\n\n" + imp.t.trim(); imp.st = null; if (t.length > LIMITE) return bulle("Trop long : raccourcis d'abord le texte actuel."); importer(t); }, "cpt-p"), btn("Remplacer mon texte", function () { importer(imp.t.trim()); }, "cpt-s"))));
+    if (imp && !demande.firstChild) importer(imp.t.trim().slice(0, LIMITE)); else mode(zone.value.trim() ? "libre" : "pas");
+    return page;
   }
   function quitter() { var e = enCours; enCours = null; if (e) return e.vider(); }
   window.addEventListener("pagehide", function () { if (enCours) enCours.partir(); });
