@@ -6,7 +6,7 @@ import { adresseRefusee } from "./verifier-email.mjs";
 
 export const config = {
   path: "/api/compte",
-  method: "POST",
+  method: ["GET", "POST"],
   rateLimit: { windowLimit: 100, windowSize: 60, aggregateBy: ["ip", "domain"] },
 };
 
@@ -186,6 +186,13 @@ const PRIVEES = {
 
 export default async (req) => {
   try {
+    // GET : contrôle de bon fonctionnement du stockage (écrit puis relit l'heure ; aucune donnée d'élève)
+    if (req.method === "GET") {
+      const st = magasin(), t = Date.now();
+      await st.setJSON("etat", { t });
+      const ok = ((await st.get("etat", { type: "json" })) || {}).t >= t;
+      return Response.json({ ok }, { status: ok ? 200 : 500, headers: { "cache-control": "no-store", "x-robots-tag": "noindex" } });
+    }
     // Requête venant d'un autre site : refusée
     const o = req.headers.get("origin");
     if (!o || new URL(o).host !== new URL(req.url).host) return rep({ ok: false, erreur: "Origine refusée." }, 403);
