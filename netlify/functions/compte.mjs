@@ -1,7 +1,8 @@
 // CapSup — comptes élèves : inscription, connexion, favoris, bilans, abonnements emails.
 // Appels : POST /api/compte, corps JSON { action, … }. Session dans un cookie illisible par les scripts de la page.
 // Les mots de passe et codes de secours ne sont jamais stockés en clair (scrypt).
-import { magasin, sha, aleatoire, normEmail, cleCompte, hacher, verifier, ajouterBilan, JOUR } from "../lib/comptes.mjs";
+import { magasin, sha, aleatoire, normEmail, cleCompte, hacher, verifier, ajouterBilan, modifier, JOUR } from "../lib/comptes.mjs";
+import { demanderConfirmation, emailsActifs } from "../lib/emails.mjs";
 import { adresseRefusee } from "./verifier-email.mjs";
 
 export const config = {
@@ -12,6 +13,9 @@ export const config = {
 
 const DUREE = 60 * JOUR, COOKIE = "cs_session", ESSAIS = 8, BLOCAGE = 15 * 60e3, MAX_FAVORIS = 200;
 const PREFS = ["dates", "nouveautes"];
+const STATUTS = ["", "voeu", "confirme", "attente", "oui", "non"]; // "" = à étudier
+const ETAPES = ["dossier", "voeux", "lettres", "confirmer", "reponses", "classer"];
+const suiviVide = () => ({ f: {}, t: {} }), veutEmails = c => PREFS.some(k => c.prefs[k] && c.prefs[k].on);
 const cookie = (v, sec) => `${COOKIE}=${v}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${sec}`;
 const rep = (corps, status = 200, entetes = {}) =>
   new Response(JSON.stringify(corps), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...entetes } });
@@ -31,18 +35,6 @@ function codeSecours() {
 const codeNorm = c => String(c || "").toUpperCase().replace(/O/g, "0").replace(/[IL]/g, "1").replace(/[^A-Z0-9]/g, "");
 const lirePrefs = p => Object.fromEntries(PREFS.map(k => [k, { on: !!(p && p[k]), le: new Date().toISOString() }]));
 
-// Écriture sans perte si deux requêtes modifient le même compte en même temps.
-async function modifier(st, cle, fn) {
-  for (let i = 0; i < 5; i++) {
-    const e = await st.getWithMetadata(cle, { type: "json" });
-    if (!e) return null;
-    fn(e.data);
-    const r = await st.setJSON(cle, e.data, { onlyIfMatch: e.etag });
-    if (r.modified) return e.data;
-  }
-  throw new Refus("Réessaie dans un instant.", 409);
-}
-
 async function ouvrirSession(st, cle, c) {
   const j = aleatoire();
   await st.setJSON("s/" + sha(j), { c: cle, uid: c.uid, v: c.v, exp: Date.now() + DUREE });
@@ -60,13 +52,14 @@ async function session(st, req) {
 }
 
 async function etat(st, c) {
-  const [f, b] = await Promise.all([st.list({ prefix: `f/${c.uid}/` }), st.list({ prefix: `b/${c.uid}/` })]);
+  const [f, b, v, actif] = await Promise.all([st.list({ prefix: `f/${c.uid}/` }), st.list({ prefix: `b/${c.uid}/` }), st.get("v/" + c.uid, { type: "json" }), emailsActifs(st)]);
   const bilans = (await Promise.all(b.blobs.map(async x => {
     const d = await st.get(x.key, { type: "json" });
     return d && { id: x.key.split("/").pop(), ...d };
   }))).filter(Boolean).sort((x, y) => String(y.date || y.ajoute).localeCompare(String(x.date || x.ajoute)));
   return {
-    compte: { prenom: c.prenom, email: c.email, cree: c.cree, prefs: Object.fromEntries(PREFS.map(k => [k, !!(c.prefs[k] && c.prefs[k].on)])) },
+    compte: { prenom: c.prenom, email: c.email, cree: c.cree, prefs: Object.fromEntries(PREFS.map(k => [k, !!(c.prefs[k] && c.prefs[k].on)])), verifie: !!c.verifie, amis: c.amis || 0, emailsActifs: actif },
+    suivi: v || suiviVide(),
     favoris: f.blobs.map(x => x.key.split("/").pop()), bilans,
   };
 }
@@ -104,6 +97,12 @@ const PUBLIQUES = {
     const r = await st.setJSON(cle, c, { onlyIfNew: true });
     if (!r.modified) throw new Refus("Un compte existe déjà avec cette adresse. Connecte-toi.", 409);
     await ajouterFavoris(st, c.uid, d.favoris);
+    if (veutEmails(c)) await demanderConfirmation(st, cle, c);
+    // Lien d'un ami : on compte l'inscription, sans garder qui a invité qui
+    if (/^[a-z0-9]{8}$/.test(String(d.parrain || ""))) {
+      const p = await st.get("p/" + d.parrain, { type: "json" });
+      if (p) await modifier(st, p.c, x => { if (x.uid === p.uid) x.amis = (x.amis || 0) + 1; });
+    }
     return rep({ ok: true, code, ...(await etat(st, c)) }, 200, await ouvrirSession(st, cle, c));
   },
   async connexion(st, d) {
@@ -130,14 +129,21 @@ const PUBLIQUES = {
 };
 
 const PRIVEES = {
-  async moi(st, { c }) { return rep({ ok: true, ...(await etat(st, c)) }); },
+  async moi(st, { c, cle }) {
+    // Case cochée avant l'arrivée des envois (v100) : la demande de confirmation est mise en file ici
+    if (veutEmails(c) && !c.verifie && !c.confs) await demanderConfirmation(st, cle, c);
+    return rep({ ok: true, ...(await etat(st, c)) });
+  },
   async favori(st, { c }, d) {
     if (!idOk(d.id)) throw new Refus("Formation inconnue.");
     const cle = `f/${c.uid}/${d.id}`;
     if (d.on) {
       if ((await st.list({ prefix: `f/${c.uid}/` })).blobs.length >= MAX_FAVORIS) throw new Refus("Tu as atteint 200 favoris.");
       await st.set(cle, "1");
-    } else await st.delete(cle);
+    } else {
+      await st.delete(cle);
+      await modifier(st, "v/" + c.uid, x => { delete x.f[d.id]; }); // la note part avec le favori
+    }
     return rep({ ok: true });
   },
   async "bilan-ajouter"(st, { c }, d) {
@@ -157,8 +163,31 @@ const PRIVEES = {
     return rep({ ok: true, ref });
   },
   async preferences(st, { cle }, d) {
-    await modifier(st, cle, x => { for (const k of PREFS) if (typeof d[k] === "boolean" && (!x.prefs[k] || x.prefs[k].on !== d[k])) x.prefs[k] = { on: d[k], le: new Date().toISOString() }; });
+    await modifier(st, cle, x => { for (const k of PREFS) if (typeof d[k] === "boolean" && (!x.prefs[k] || x.prefs[k].on !== d[k])) x.prefs[k] = { on: d[k], le: new Date().toISOString() }; }).then(n => veutEmails(n) && demanderConfirmation(st, cle, n));
     return rep({ ok: true });
+  },
+  // Suivi d'une formation favorite : statut du vœu et note personnelle
+  async suivi(st, { c }, d) {
+    if (!idOk(d.id) || !STATUTS.includes(d.statut)) throw new Refus("Formation inconnue.");
+    const note = String(d.note || "").replace(/[\u0000-\u0009\u000b-\u001f]/g, "").trim().slice(0, 500);
+    const v = await modifier(st, "v/" + c.uid, x => {
+      if (d.statut || note) x.f[d.id] = { s: d.statut, n: note }; else delete x.f[d.id];
+      if (Object.keys(x.f).length > MAX_FAVORIS) throw new Refus("Tu as atteint 200 formations suivies.");
+    }, suiviVide);
+    return rep({ ok: true, suivi: v });
+  },
+  async etape(st, { c }, d) {
+    if (!ETAPES.includes(d.k)) throw new Refus("Étape inconnue.");
+    return rep({ ok: true, suivi: await modifier(st, "v/" + c.uid, x => { if (d.on) x.t[d.k] = 1; else delete x.t[d.k]; }, suiviVide) });
+  },
+  async parrainage(st, { c, cle }) {
+    let code = c.parrain;
+    if (!code) {
+      const A = "abcdefghjkmnpqrstuvwxyz23456789", o = crypto.getRandomValues(new Uint8Array(8)), neuf = [...o].map(x => A[x % A.length]).join("");
+      code = (await modifier(st, cle, x => { if (!x.parrain) x.parrain = neuf; })).parrain;
+      await st.setJSON("p/" + code, { c: cle, uid: c.uid });
+    }
+    return rep({ ok: true, code, amis: c.amis || 0 });
   },
   async profil(st, { cle }, d) {
     const prenom = prenomPropre(d.prenom);
@@ -179,6 +208,10 @@ const PRIVEES = {
       const { blobs } = await st.list({ prefix: p });
       await Promise.all(blobs.map(b => st.delete(b.key)));
     }
+    await st.delete("v/" + c.uid);
+    if (c.parrain) await st.delete("p/" + c.parrain);
+    if (c.lien) await st.delete("m/" + sha(c.lien));
+    await st.delete("q/a-conf-" + c.uid);
     await st.delete(cle); // les sessions et références restantes deviennent inutilisables
     return rep({ ok: true }, 200, { "set-cookie": cookie("", 0) });
   },

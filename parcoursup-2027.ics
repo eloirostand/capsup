@@ -1,0 +1,134 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//CapSup//Parcoursup 2027//FR
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Parcoursup 2027 (CapSup)
+BEGIN:VEVENT
+UID:ps27-2027-01-18@capsup.org
+DTSTAMP:20261230T080000Z
+DTSTART;VALUE=DATE:20270118
+DTEND;VALUE=DATE:20270119
+SUMMARY:Parcoursup : ouverture des inscriptions et des vœux
+DESCRIPTION:Jusqu'à 10 vœux\, plus 10 en apprentissage. Source : calend
+ rier officiel Parcoursup 2027.
+URL:https://capsup.org/calendrier-parcoursup/
+TRANSP:TRANSPARENT
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Parcoursup : ouverture des inscriptions et des vœux
+TRIGGER:PT9H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:ps27-2027-03-11@capsup.org
+DTSTAMP:20261230T080000Z
+DTSTART;VALUE=DATE:20270311
+DTEND;VALUE=DATE:20270312
+SUMMARY:Parcoursup : dernier jour pour formuler ses vœux
+DESCRIPTION:Après cette date\, plus de nouveau vœu en formation sous st
+ atut étudiant. Source : calendrier officiel Parcoursup 2027.
+URL:https://capsup.org/calendrier-parcoursup/
+TRANSP:TRANSPARENT
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Parcoursup : dernier jour pour formuler ses vœux
+TRIGGER:-PT159H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:ps27-2027-04-01@capsup.org
+DTSTAMP:20261230T080000Z
+DTSTART;VALUE=DATE:20270401
+DTEND;VALUE=DATE:20270402
+SUMMARY:Parcoursup : dernier jour pour confirmer ses vœux
+DESCRIPTION:Compléter le dossier et confirmer chaque vœu. Un vœu non c
+ onfirmé n'est pas examiné. Source : calendrier officiel Parcoursup 202
+ 7.
+URL:https://capsup.org/calendrier-parcoursup/
+TRANSP:TRANSPARENT
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Parcoursup : dernier jour pour confirmer ses vœux
+TRIGGER:-PT159H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:ps27-2027-06-01@capsup.org
+DTSTAMP:20261230T080000Z
+DTSTART;VALUE=DATE:20270601
+DTEND;VALUE=DATE:20270602
+SUMMARY:Parcoursup : début de la phase d'admission
+DESCRIPTION:Répondre aux propositions dans les délais indiqués. Source
+  : calendrier officiel Parcoursup 2027.
+URL:https://capsup.org/calendrier-parcoursup/
+TRANSP:TRANSPARENT
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Parcoursup : début de la phase d'admission
+TRIGGER:-PT15H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:ps27-2027-06-04@capsup.org
+DTSTAMP:20261230T080000Z
+DTSTART;VALUE=DATE:20270604
+DTEND;VALUE=DATE:20270608
+SUMMARY:Parcoursup : classement des vœux en attente
+DESCRIPTION:Du vendredi 4 au lundi 7 juin inclus. Source : calendrier off
+ iciel Parcoursup 2027.
+URL:https://capsup.org/calendrier-parcoursup/
+TRANSP:TRANSPARENT
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Parcoursup : classement des vœux en attente
+TRIGGER:-PT15H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:ps27-2027-06-10@capsup.org
+DTSTAMP:20261230T080000Z
+DTSTART;VALUE=DATE:20270610
+DTEND;VALUE=DATE:20270611
+SUMMARY:Parcoursup : début de la phase complémentaire
+DESCRIPTION:Jusqu'à 10 nouveaux vœux dans les formations qui ont encore
+  des places. Source : calendrier officiel Parcoursup 2027.
+URL:https://capsup.org/calendrier-parcoursup/
+TRANSP:TRANSPARENT
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Parcoursup : début de la phase complémentaire
+TRIGGER:-PT15H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:ps27-2027-07-10@capsup.org
+DTSTAMP:20261230T080000Z
+DTSTART;VALUE=DATE:20270710
+DTEND;VALUE=DATE:20270711
+SUMMARY:Parcoursup : fin de la phase principale
+DESCRIPTION:Source : calendrier officiel Parcoursup 2027.
+URL:https://capsup.org/calendrier-parcoursup/
+TRANSP:TRANSPARENT
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Parcoursup : fin de la phase principale
+TRIGGER:-PT15H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:ps27-2027-09-09@capsup.org
+DTSTAMP:20261230T080000Z
+DTSTART;VALUE=DATE:20270909
+DTEND;VALUE=DATE:20270910
+SUMMARY:Parcoursup : fin de la phase complémentaire
+DESCRIPTION:Source : calendrier officiel Parcoursup 2027.
+URL:https://capsup.org/calendrier-parcoursup/
+TRANSP:TRANSPARENT
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Parcoursup : fin de la phase complémentaire
+TRIGGER:-PT63H
+END:VALARM
+END:VEVENT
+END:VCALENDAR

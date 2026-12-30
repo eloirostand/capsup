@@ -1,6 +1,7 @@
 // CapSup — stockage des comptes (Netlify Blobs, région Union européenne : Francfort).
 // c/<sha256 email>  compte            s/<sha256 jeton>  session
 // f/<uid>/<id>      formation favorite  b/<uid>/<id>    bilan enregistré
+// v/<uid>           suivi des vœux (statut, note, étapes)   p/<code>  lien de parrainage
 // r/<sha256 réf.>   référence jointe au formulaire du bilan (rattache le bilan envoyé au compte connecté)
 import { createHash, randomBytes, scrypt as _scrypt, timingSafeEqual } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
@@ -61,4 +62,17 @@ export async function rattacherBilan(ref, raw) {
   const c = await st.get(r.c, { type: "json" });
   if (!c || c.uid !== r.uid) return false; // compte supprimé entre-temps
   return !!(await ajouterBilan(st, r.uid, raw));
+}
+
+// Écriture sans perte si deux requêtes modifient la même entrée en même temps.
+export async function modifier(st, cle, fn, vide) {
+  for (let i = 0; i < 5; i++) {
+    const e = await st.getWithMetadata(cle, { type: "json" });
+    if (!e && !vide) return null;
+    const d = e ? e.data : vide();
+    fn(d);
+    const r = await st.setJSON(cle, d, e ? { onlyIfMatch: e.etag } : { onlyIfNew: true });
+    if (r.modified) return d;
+  }
+  throw new Error("écriture concurrente");
 }
