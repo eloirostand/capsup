@@ -12,7 +12,7 @@
 //    (rien n'est envoyé à l'élève sans relecture) et prévient CapSup.
 import { createHash } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
-import { connectLambda, rattacherBilan } from "../lib/comptes.mjs";
+import { connectLambda, rattacherBilan, noterCout } from "../lib/comptes.mjs";
 import { adresseRefusee } from "./verifier-email.mjs";
 
 const MODELE = "claude-sonnet-5-5";       // rédaction du bilan
@@ -256,26 +256,40 @@ const RECHERCHE_WEB = { type: "web_search_20250305", name: "web_search", max_use
   user_location: { type: "approximate", country: "FR", timezone: "Europe/Paris" } };
 const web = { cites: [], urls: new Set() }; // cumul pour un bilan
 
-async function claude(system, user, maxTokens, modele = MODELE, etape = "", outils = null) {
-  try { return await appelClaude(system, user, maxTokens, modele, outils); }
+// Coût du bilan en cours, en dollars. Tarifs officiels du 30/12/2026, par million de jetons :
+// e = entrée, ec = écriture du cache (5 min), l = lecture du cache, s = sortie. Recherche web : 10 $ les 1 000.
+const TARIFS = { "claude-sonnet-5-5": { e: 2, ec: 2.5, l: 0.1, s: 10 }, "claude-haiku-5-5": { e: 0.1, ec: 0.125, l: 0.01, s: 0.5 } };
+const cout = { usd: 0, appels: 0, lus: 0, entree: 0, recherches: 0 };
+function compter(modele, u) {
+  const t = TARIFS[modele] || TARIFS[MODELE], ec = u.cache_creation_input_tokens || 0, l = u.cache_read_input_tokens || 0,
+    n = (u.server_tool_use || {}).web_search_requests || 0, usd = (u.input_tokens * t.e + ec * t.ec + l * t.l + u.output_tokens * t.s) / 1e6 + n / 100;
+  cout.usd += usd; cout.appels++; cout.lus += l; cout.entree += u.input_tokens + ec + l; cout.recherches += n;
+  console.log("Bilan IA : jetons", modele, "entrée", u.input_tokens, "cache écrit", ec, "cache lu", l, "sortie", u.output_tokens, "recherches", n, "coût", usd.toFixed(4), "$");
+}
+
+// « fil » (facultatif) reçoit la conversation complète, pour demander ensuite une correction sans tout renvoyer au plein tarif.
+async function claude(system, user, maxTokens, modele = MODELE, etape = "", outils = null, fil = null) {
+  try { return await appelClaude(system, user, maxTokens, modele, outils, fil); }
   catch (e) {
     const msg = String(e.message);
     if (outils && /^API 400/.test(msg)) { // outil refusé par l'API : on continue sans recherche web
       console.log("Bilan IA : " + etape + "recherche web refusée, rédaction sans recherche", msg);
-      return claude(system, user, maxTokens, modele, etape, null);
+      return claude(system, user, maxTokens, modele, etape, null, fil);
     }
     if (!/sans JSON|illisible/.test(msg)) throw new Error(etape + msg);
     console.log("Bilan IA : " + etape + "nouvelle tentative après", msg);
-    try { return await appelClaude(system, user, Math.min(maxTokens * 2, 120000), modele, outils); }
+    try { return await appelClaude(system, user, Math.min(maxTokens * 2, 120000), modele, outils, fil); }
     catch (e2) { throw new Error(etape + String(e2.message)); }
   }
 }
-async function appelClaude(system, user, maxTokens, modele, outils) {
-  const messages = [{ role: "user", content: user }];
+// « user » : texte, ou conversation déjà commencée (tableau de messages).
+async function appelClaude(system, user, maxTokens, modele, outils, fil = null) {
+  const messages = Array.isArray(user) ? [...user] : [{ role: "user", content: user }];
   let blocs = [], j = null;
   for (let tour = 0; tour < 4; tour++) { // « pause_turn » : on renvoie le tour interrompu tel quel pour continuer
     const corps = { model: modele, max_tokens: maxTokens, system, messages };
-    if (outils) corps.tools = outils;
+    // Avec la recherche web, le modèle relit toute l'entrée après chaque recherche : la mise en cache rend ces relectures 20 fois moins chères.
+    if (outils) { corps.tools = outils; corps.cache_control = { type: "ephemeral" }; }
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
@@ -283,12 +297,12 @@ async function appelClaude(system, user, maxTokens, modele, outils) {
     });
     if (!r.ok) throw new Error("API " + r.status + " " + (await r.text()).slice(0, 300));
     j = await r.json();
-    if (j.usage) console.log("Bilan IA : jetons", modele, "entrée", j.usage.input_tokens, "sortie", j.usage.output_tokens,
-      "recherches", (j.usage.server_tool_use || {}).web_search_requests || 0);
+    if (j.usage) compter(modele, j.usage);
     blocs = blocs.concat(j.content || []);
     if (j.stop_reason !== "pause_turn") break;
     messages.push({ role: "assistant", content: j.content });
   }
+  if (fil) Object.assign(fil, { outils, messages: [...messages, { role: "assistant", content: j.content }] });
   for (const b of blocs) {
     if (b.type === "web_search_tool_result" && Array.isArray(b.content))
       for (const x of b.content) if (x && x.url) web.urls.add(x.url);
@@ -300,6 +314,26 @@ async function appelClaude(system, user, maxTokens, modele, outils) {
   const info = "(arrêt : " + j.stop_reason + ", " + txt.length + " caractères, début : " + JSON.stringify(txt.slice(0, 120)) + ")";
   if (!m) throw new Error("réponse sans JSON " + info);
   try { return JSON.parse(m[0]); } catch (e) { throw new Error("JSON illisible " + info); }
+}
+
+// Demande de correction, à la suite de la conversation : seuls les éléments fautifs sont réécrits.
+const consigneCorrection = pb => "Ton bilan contient ces problèmes :\n- " + pb.join("\n- ")
+  + "\n\nCorrige-les sans toucher au reste : chaque chiffre doit venir des FICHES, de PROFIL, de CONTEXTE ou d'une page web citée ; respecte la règle Session, la règle des vœux et les règles « Ton et vocabulaire ». "
+  + "Ne refais une recherche web que si une correction l'exige.\nRéponds uniquement en JSON, avec seulement les éléments à changer (omets tout ce qui reste identique) :\n"
+  + '{"synthese": "…", "voies": [voies modifiées ou ajoutées, chacune complète, avec son id et son rang], "voies_retirees": ["id"], "ordre_voeux": "…", "lacunes": "…", "calendrier": "…", '
+  + '"autres_pistes": [liste entière si une piste change], "sources_web": [liste entière si une source change]}';
+// Applique la correction sur une copie : tout ce qui n'est pas renvoyé reste mot pour mot celui de la première version.
+function appliquerCorrection(bilan, c, connus) {
+  const b = structuredClone(bilan);
+  for (const k of ["synthese", "ordre_voeux", "lacunes", "calendrier"]) if (typeof c[k] === "string" && c[k].trim()) b[k] = c[k];
+  for (const k of ["autres_pistes", "sources_web"]) if (Array.isArray(c[k])) b[k] = c[k];
+  const voies = new Map((Array.isArray(b.voies) ? b.voies : []).filter(Boolean).map(v => [v.id, v]));
+  // Un id mal recopié a pu être réparé entre-temps : le rattacher à la voie existante plutôt que d'ajouter un doublon.
+  const vrai = id => voies.has(id) || connus.includes(id) ? id : idProche(id, [...voies.keys()]) || id;
+  for (const v of Array.isArray(c.voies) ? c.voies : []) if (v && v.id) { const id = vrai(v.id); voies.set(id, { ...(voies.get(id) || {}), ...v, id }); }
+  for (const id of Array.isArray(c.voies_retirees) ? c.voies_retirees : []) voies.delete(vrai(id));
+  b.voies = [...voies.values()].map((v, i) => [v, i]).sort((x, y) => (Number(x[0].rang) || 99) - (Number(y[0].rang) || 99) || x[1] - y[1]).map(([v], i) => ({ ...v, rang: i + 1 }));
+  return b;
 }
 
 const SYS_SELECTION = `Tu présélectionnes des formations du catalogue CapSup pour un lycéen.
@@ -599,6 +633,8 @@ export const handler = async (event) => {
   let bilan = null, fiches = [], rapport = { chiffres: 0, problemes: [] }, erreur = null, ctx = null, pistes = { ids: [], index: "" };
   let ids_corriges = [], chiffres_retires = [];
   web.cites = []; web.urls = new Set();
+  Object.assign(cout, { usd: 0, appels: 0, lus: 0, entree: 0, recherches: 0 });
+  let correction = "aucune";
   try {
     const { cat, calendrier } = await chargerCatalogue(URL || "https://capsup.org");
     for (const e of cat) e._acad = academieFiche(e);
@@ -622,16 +658,26 @@ export const handler = async (event) => {
     const entree = "CONTEXTE :\n" + ctx.texte + "\n\nPROFIL :\n" + JSON.stringify(profil, null, 1) + "\n\nFICHES :\n" + JSON.stringify(fiches)
       + "\n\nAUTRES FORMATIONS DU CATALOGUE (pour \"autres_pistes\" ; une ligne : id | nom | établissement | ville | région | académie | type | domaine | sélectivité | frais | durée) :\n" + (pistes.index || "(aucune)")
       + "\n\n" + REPERES_TECHNO;
-    bilan = await claude(SYS_BILAN, entree, 64000, MODELE, "étape 2 (rédaction) : ", [RECHERCHE_WEB]);
+    const fil = {};
+    bilan = await claude(SYS_BILAN, entree, 64000, MODELE, "étape 2 (rédaction) : ", [RECHERCHE_WEB], fil);
     ids_corriges.push(...reparerIds(bilan, cat, fiches, pistes));
     chiffres_retires.push(...retirerChiffresNonSources(bilan, fiches, profil, ctx, pistes));
     rapport = controler(bilan, fiches, profil, ctx, pistes);
     if (rapport.problemes.length) { // une seule nouvelle tentative, avec la liste des erreurs
       let b2 = null;
-      try { b2 = await claude(SYS_BILAN, entree + "\n\nUne première version contenait ces problèmes : "
-        + rapport.problemes.join(" ; ") + ". Corrige-les : chaque chiffre doit venir des fiches, de PROFIL, de CONTEXTE ou d'une page web citée ; respecte la règle Session, la règle des vœux et les règles « Ton et vocabulaire ».",
-        64000, MODELE, "étape 2 bis (correction) : ", [RECHERCHE_WEB]); }
-      catch (e) { console.log("Bilan IA : correction impossible, première version conservée", String(e.message || e)); }
+      try {
+        b2 = appliquerCorrection(bilan, await claude(SYS_BILAN, [...fil.messages, { role: "user", content: consigneCorrection(rapport.problemes) }],
+          64000, MODELE, "étape 2 bis (correction) : ", fil.outils), cat.map(e => e.id));
+        correction = "ciblée";
+      } catch (e) { // secours : ancienne méthode, le bilan entier est réécrit
+        console.log("Bilan IA : correction ciblée impossible, réécriture complète", String(e.message || e));
+        try {
+          b2 = await claude(SYS_BILAN, entree + "\n\nUne première version contenait ces problèmes : " + rapport.problemes.join(" ; ")
+            + ". Corrige-les : chaque chiffre doit venir des fiches, de PROFIL, de CONTEXTE ou d'une page web citée ; respecte la règle Session, la règle des vœux et les règles « Ton et vocabulaire ».",
+            64000, MODELE, "étape 2 ter (réécriture) : ", [RECHERCHE_WEB]);
+          correction = "complète";
+        } catch (e2) { console.log("Bilan IA : correction impossible, première version conservée", String(e2.message || e2)); correction = "échouée"; }
+      }
       if (b2) {
         const c2 = reparerIds(b2, cat, fiches, pistes), x2 = retirerChiffresNonSources(b2, fiches, profil, ctx, pistes);
         const r2 = controler(b2, fiches, profil, ctx, pistes);
@@ -656,6 +702,10 @@ export const handler = async (event) => {
   };
   const r = await fetch(BILAN_SCRIPT_URL, { method: "POST", body: JSON.stringify(corps), redirect: "follow" });
   console.log("Bilan IA : script", r.status, (await r.text()).slice(0, 100));
+  // Suivi du coût (page « Emails CapSup ») : aucun élément personnel, ni prénom, ni email, ni réponse.
+  console.log("Bilan IA : coût total", cout.usd.toFixed(4), "$, correction", correction);
+  try { connectLambda(event); await noterCout({ usd: +cout.usd.toFixed(4), appels: cout.appels, entree: cout.entree, lus: cout.lus, recherches: cout.recherches, correction, envoye: envoyer }); }
+  catch (e) { console.log("Bilan IA : coût non enregistré", String(e && e.message || e)); }
   // Élève connecté au moment de l'envoi : le bilan est rangé dans son compte. Un bilan retenu pour relecture
   // n'y va pas : il sera enregistré quand l'élève ouvrira le lien reçu par email.
   if (envoyer && data && data.compte) {

@@ -2,6 +2,7 @@
 // c/<sha256 email>  compte            s/<sha256 jeton>  session
 // f/<uid>/<id>      formation favorite  b/<uid>/<id>    bilan enregistré
 // v/<uid>           suivi des vœux (statut, note, étapes)   p/<code>  lien de parrainage
+// k/<date>-<hasard> coût d'un bilan (montants seulement, rien de personnel)
 // r/<sha256 réf.>   référence jointe au formulaire du bilan (rattache le bilan envoyé au compte connecté)
 import { createHash, randomBytes, scrypt as _scrypt, timingSafeEqual } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
@@ -75,4 +76,16 @@ export async function modifier(st, cle, fn, vide) {
     if (r.modified) return d;
   }
   throw new Error("écriture concurrente");
+}
+
+// Coût de génération des bilans : montants et compteurs uniquement.
+export async function noterCout(d) {
+  const le = new Date().toISOString();
+  await magasin(false).setJSON("k/" + le.slice(0, 10) + "-" + aleatoire(6), { le, ...d });
+}
+export async function couts(st) {
+  const { blobs } = await st.list({ prefix: "k/" });
+  const cles = blobs.map(b => b.key).sort().slice(-60), l = [];
+  for (let i = 0; i < cles.length; i += 15) l.push(...await Promise.all(cles.slice(i, i + 15).map(k => st.get(k, { type: "json" }))));
+  return l.filter(Boolean).reverse();
 }
