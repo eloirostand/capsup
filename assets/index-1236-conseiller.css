@@ -1256,3 +1256,8 @@ section.inv-v{padding:3.5rem 1rem;font-family:var(--font-body-md)}
 @media (max-width:820px) and (max-height:700px){.inv-g{display:none}.inv-x{background:#f3efe6}.inv h2{padding-right:2.6rem}}
 @media (prefers-reduced-motion:reduce){.inv,.inv *,.inv::backdrop,.inv-v *{animation-duration:.01ms!important;animation-delay:0s!important}}
 @media print{.inv,.inv-v{display:none}}
+/* ===== v107 — phrase sous le logo et en-tête sans débordement ===== */
+.cs-slogan{font-size:10.5px;line-height:1.4}
+@media (min-width:640px) and (max-width:1023px){.cs-rech>:nth-child(n+3){display:none}}
+@media (min-width:1024px) and (max-width:1279px){.cs-rech>:nth-child(n+2){display:none}.cs-rech{padding:.55rem!important}header>div{padding-left:1.5rem!important;padding-right:1.5rem!important}}
+@media (max-width:379px){header .cs-slogan{font-size:9px}header>div{gap:.5rem!important;padding-left:.75rem!important;padding-right:.75rem!important}header>div>div:last-child{gap:.25rem!important}header>div>div:first-child>button{gap:.5rem!important}}
