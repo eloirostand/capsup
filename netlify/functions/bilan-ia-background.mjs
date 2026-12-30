@@ -12,6 +12,7 @@
 //    (rien n'est envoyé à l'élève sans relecture) et prévient CapSup.
 import { createHash } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
+import { connectLambda, rattacherBilan } from "../lib/comptes.mjs";
 import { adresseRefusee } from "./verifier-email.mjs";
 
 const MODELE = "claude-sonnet-5-5";       // rédaction du bilan
@@ -237,7 +238,7 @@ const REPERES_TECHNO = `REPÈRES VOIE TECHNOLOGIQUE (sources officielles, à cit
 - Prépas scientifiques pour bacheliers technologiques (Onisep, « Les prépas scientifiques ») : TSI, destinée aux bacheliers STI2D et STL ; TPC, pour les bacheliers STL ; TB, pour les bacheliers STL et STAV.
 Ces repères ne désignent aucune formation précise : ne les présente pas comme des formations analysées en détail.`;
 function profilDepuis(data) {
-  const exclus = ["nom", "email", "telephone", "bot-field", "form-name", "pistes_affichees", "ip", "user_agent", "referrer"];
+  const exclus = ["nom", "email", "telephone", "bot-field", "form-name", "pistes_affichees", "compte", "ip", "user_agent", "referrer"];
   const p = {};
   for (const [k, v] of Object.entries(data || {})) {
     if (exclus.includes(k) || v == null || String(v).trim() === "") continue;
@@ -518,7 +519,7 @@ function controler(bilan, fiches, profil, ctx, pistes = { ids: [], index: "" }) 
 // ---------- Email ----------
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 // Lien vers la page du bilan sur le site : le contenu du bilan est compressé dans l'adresse (#bilan/…),
-// il n'est stocké nulle part ailleurs.
+// il n'est stocké ailleurs que si l'élève était connecté à son compte (voir la fin du handler).
 function lienBilan(base, prenom, bilan) {
   const sw = (Array.isArray(bilan.sources_web) ? bilan.sources_web : [])
     .filter(s => s && /^https?:\/\//.test(String(s.url || "")) && web.urls.has(s.url)).slice(0, 12)
@@ -638,11 +639,13 @@ export const handler = async (event) => {
     }
   } catch (e) { erreur = String(e && e.message || e); console.log("Bilan IA : erreur", erreur); }
 
+  const lien = bilan && !erreur ? lienBilan(URL || "https://capsup.org", prenom || "", bilan) : "";
+  const envoyer = !!(bilan && !erreur && !rapport.problemes.length); // envoi direct si le contrôle ne trouve rien
   const corps = {
     action: "brouillon", token: BILAN_TOKEN, id: String(id || ""), to: email, prenom,
     sujet: (prenom ? prenom + ", ton" : "Ton") + " bilan d'orientation CapSup est prêt",
-    html: bilan && !erreur ? emailHtml(prenom || "", bilan, fiches, lienBilan(URL || "https://capsup.org", prenom || "", bilan), excuse === true) : "",
-    envoyer: !!(bilan && !erreur && !rapport.problemes.length), // envoi direct si le contrôle ne trouve rien
+    html: lien ? emailHtml(prenom || "", bilan, fiches, lien, excuse === true) : "",
+    envoyer,
     rapport: erreur ? "ÉCHEC de la génération : " + erreur + ". Bilan à faire à la main."
       : (rapport.problemes.length ? "À VÉRIFIER : " + rapport.problemes.join(" ; ")
         : "Contrôle automatique : " + rapport.chiffres + " chiffres vérifiés, tous présents dans les fiches, le profil ou les pages web citées ("
@@ -653,4 +656,10 @@ export const handler = async (event) => {
   };
   const r = await fetch(BILAN_SCRIPT_URL, { method: "POST", body: JSON.stringify(corps), redirect: "follow" });
   console.log("Bilan IA : script", r.status, (await r.text()).slice(0, 100));
+  // Élève connecté au moment de l'envoi : le bilan est rangé dans son compte. Un bilan retenu pour relecture
+  // n'y va pas : il sera enregistré quand l'élève ouvrira le lien reçu par email.
+  if (envoyer && data && data.compte) {
+    try { connectLambda(event); console.log("Bilan IA : compte", await rattacherBilan(data.compte, lien.split("#bilan/")[1]) ? "bilan enregistré" : "référence refusée"); }
+    catch (e) { console.log("Bilan IA : enregistrement dans le compte impossible", String(e && e.message || e)); }
+  }
 };

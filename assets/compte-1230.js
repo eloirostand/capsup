@@ -1,0 +1,258 @@
+/* CapSup v100 — comptes : favoris, bilans, abonnements. Parle à /api/compte (session dans un cookie non lisible ici).
+   Sans compte, les favoris restent dans ce navigateur ; ils rejoignent le compte à l'inscription ou à la connexion. */
+(function () {
+  "use strict";
+  var LS = { fav: "cs_favoris", on: "cs_compte", raw: "cs_bilan_attente" };
+  function lire(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function ecrire(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
+  function locaux() { try { var l = JSON.parse(lire(LS.fav) || "[]"); return Array.isArray(l) ? l.filter(function (x) { return typeof x === "string"; }) : []; } catch (e) { return []; } }
+
+  var U = null, favs = locaux(), bilans = [], pret = !lire(LS.on), pre = {}, vue = null, nav = null, refus = {};
+  var doux = function () { return window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches; };
+  function dire() { window.dispatchEvent(new Event("cs-compte")); }
+
+  function api(action, d) {
+    return fetch("/api/compte", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.assign({ action: action }, d || {})) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.ok && j.ok) return j;
+        if (j.deconnecte) fermer();
+        throw new Error(j.erreur || (r.status === 429 ? "Trop de demandes. Réessaie dans une minute." : "Service indisponible pour le moment. Réessaie dans quelques minutes."));
+      }); }, function () { throw new Error("Pas de connexion internet. Réessaie dans un instant."); });
+  }
+  function charger(j) { U = j.compte; favs = j.favoris || []; bilans = j.bilans || []; pret = true; ecrire(LS.on, "1"); ecrire(LS.fav, null); dire(); }
+  function fermer() { var avait = U; U = null; bilans = []; favs = locaux(); pret = true; ecrire(LS.on, null); dire(); if (avait && vue) accueil(); }
+  function deposerAttente() { var r = null; try { r = sessionStorage.getItem(LS.raw); sessionStorage.removeItem(LS.raw); } catch (e) {} return r ? C.ajouterBilan(r) : Promise.resolve(); }
+
+  var C = window.csCompte = {
+    compte: function () { return U; },
+    estFavori: function (id) { return favs.indexOf(id) >= 0; },
+    basculer: function (id) {
+      var on = favs.indexOf(id) < 0;
+      favs = on ? favs.concat(id) : favs.filter(function (x) { return x !== id; });
+      if (!U) { ecrire(LS.fav, JSON.stringify(favs)); if (on) bulle("Ajoutée à tes favoris, sur cet appareil", "Créer mon compte", "compte"); else bulle("Retirée de tes favoris"); dire(); return; }
+      bulle(on ? "Ajoutée à tes favoris" : "Retirée de tes favoris", on ? "Voir" : null, "compte"); dire();
+      api("favori", { id: id, on: on }).catch(function (e) {
+        favs = on ? favs.filter(function (x) { return x !== id; }) : favs.concat(id); bulle(e.message); dire();
+      });
+    },
+    aBilan: function (raw) { return bilans.some(function (b) { return b.raw === raw; }); },
+    ajouterBilan: function (raw) {
+      if (refus[raw]) return Promise.resolve(); refus[raw] = 1;
+      return api("bilan-ajouter", { raw: raw }).then(charger, function (e) { bulle(e.message); });
+    },
+    apres: function (raw) { try { sessionStorage.setItem(LS.raw, raw); } catch (e) {} },
+    preremplir: function (p, m) { pre = { prenom: p || "", email: m || "" }; },
+    reference: function () { return U ? api("bilan-reference").then(function (j) { return j.ref; }, function () { return ""; }) : Promise.resolve(""); },
+    monter: function (el, n) {
+      vue = el; nav = n; var o = document.querySelector(".cs-bulle"); if (o) o.remove(); dessiner();
+      return function () { if (vue === el) vue = null; };
+    }
+  };
+
+  /* ---------- petits outils ---------- */
+  function h(t, a) {
+    var e = document.createElement(t), k, i;
+    for (k in a || {}) { if (a[k] == null || a[k] === false) continue; if (k === "on") for (i in a.on) e.addEventListener(i, a.on[i]); else if (k === "cls") e.className = a[k]; else e.setAttribute(k, a[k] === true ? "" : a[k]); }
+    for (i = 2; i < arguments.length; i++) (Array.isArray(arguments[i]) ? arguments[i] : [arguments[i]]).forEach(function (c) { if (c != null && c !== false) e.appendChild(typeof c === "object" ? c : document.createTextNode(c)); });
+    return e;
+  }
+  function ic(n, c) { return h("span", { cls: "material-symbols-outlined" + (c ? " " + c : ""), "aria-hidden": "true" }, n); }
+  function svg(s, c) { var d = h("div", { cls: c || "", "aria-hidden": "true" }); d.innerHTML = s; return d; } // dessins fixes uniquement
+  function btn(t, f, c, i) { return h("button", { type: "button", cls: "cpt-btn " + (c || ""), on: { click: f } }, i ? ic(i) : null, h("span", null, t)); }
+  function dateFr(d) { d = new Date(String(d).length === 10 ? d + "T12:00:00" : d); return isNaN(d) ? "" : d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }); }
+  function pose(e, foc) { vue.replaceChildren(e); if (foc) { var f = e.querySelector(foc); if (f) f.focus({ preventScroll: true }); } }
+  var tb;
+  function bulle(txt, act, page) {
+    var o = document.querySelector(".cs-bulle"); if (o) o.remove(); clearTimeout(tb);
+    var b = h("div", { cls: "cs-bulle", role: "status" }, h("span", null, txt), act ? h("button", { type: "button", on: { click: function () { b.remove(); location.hash = page; } } }, act) : null);
+    document.body.appendChild(b); tb = setTimeout(function () { b.remove(); }, act ? 5000 : 2600);
+  }
+
+  /* ---------- décor : un chemin qui se trace vers un drapeau ---------- */
+  var DECOR = '<svg viewBox="0 0 420 460" fill="none"><defs><linearGradient id="cpg" x1="40" y1="430" x2="360" y2="60" gradientUnits="userSpaceOnUse"><stop stop-color="#3b52d9"/><stop offset=".55" stop-color="#4f46e5"/><stop offset="1" stop-color="#e07a12"/></linearGradient></defs>'
+    + '<path d="M60 420C60 330 210 350 210 270S90 220 120 150 270 130 330 72" stroke="#e7e0d2" stroke-width="10" stroke-linecap="round"/>'
+    + '<path class="dc-l" pathLength="1" d="M60 420C60 330 210 350 210 270S90 220 120 150 270 130 330 72" stroke="url(#cpg)" stroke-width="10" stroke-linecap="round"/>'
+    + '<g class="dc-f"><path d="M330 72V22" stroke="#141B33" stroke-width="5" stroke-linecap="round"/><path class="dc-v" d="M332 24h44l-12 13 12 13h-44Z" fill="#e07a12"/></g>'
+    + '<g class="dc-p" style="--d:.1s"><circle cx="60" cy="420" r="13" fill="#fff" stroke="#3b52d9" stroke-width="6"/></g></svg>';
+  function decor() {
+    function c(cls, i, t, s) { return h("div", { cls: "dc-c " + cls }, h("span", { cls: "dc-i" }, ic(i)), h("div", null, h("strong", null, t), h("span", null, s))); }
+    return h("div", { cls: "dc", "aria-hidden": "true" }, svg(DECOR, "dc-s"), c("dc-1", "favorite", "Mes favoris", "Tes formations repérées"), c("dc-2", "assignment", "Mes bilans", "Relis-les quand tu veux"), c("dc-3", "notifications", "Mes abonnements", "Tu choisis tes emails"));
+  }
+  function cadre(contenu) { return h("div", { cls: "cpt-porte" }, decor(), h("div", { cls: "cpt-carte" }, contenu)); }
+
+  /* ---------- entrée ---------- */
+  function dessiner() { if (!vue) return; if (!pret) return pose(h("div", { cls: "cpt-att" }, h("span", { cls: "cpt-rond" }), "Ouverture de ton espace…")); U ? espace() : accueil(); }
+  function accueil() {
+    if (!vue) return;
+    if (pre.email || pre.prenom) return inscrire();
+    var n = favs.length;
+    pose(cadre(h("div", { cls: "cpt-ecran" },
+      h("img", { src: "/logo-capsup-1109.png", alt: "", width: 64, height: 64, cls: "cpt-logo" }),
+      h("h1", null, "Ton espace ", h("span", { cls: "cpt-deg" }, "CapSup")),
+      h("p", { cls: "cpt-sous" }, n ? "Tu as " + n + (n > 1 ? " favoris" : " favori") + " sur cet appareil. Crée ton compte pour " + (n > 1 ? "les" : "le") + " retrouver partout." : "Tes favoris, tes bilans et tes abonnements au même endroit. Gratuit."),
+      btn("Créer mon compte", inscrire, "cpt-p", "person_add"), btn("Me connecter", connecter, "cpt-s", "login"))));
+  }
+  function champ(o) {
+    var i = h("input", Object.assign({ cls: "cpt-in", id: "cpt-" + o.name, "aria-describedby": "cpt-err" }, o));
+    var oeil = o.type === "password" ? h("button", { type: "button", cls: "cpt-oeil", "aria-label": "Afficher le mot de passe", on: { click: function () { var v = i.type === "password"; i.type = v ? "text" : "password"; oeil.firstChild.textContent = v ? "visibility_off" : "visibility"; oeil.setAttribute("aria-label", v ? "Masquer le mot de passe" : "Afficher le mot de passe"); i.focus(); } } }, ic("visibility")) : null;
+    return h("div", { cls: "cpt-champ" }, i, oeil);
+  }
+  function coche(id, txt, on) { return h("label", { cls: "cpt-coche" }, h("input", { type: "checkbox", id: id, checked: on }), h("span", { cls: "cpt-case" }, svg('<svg viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg>')), h("span", null, txt)); }
+  function secouer(form, msg) { var e = form.querySelector(".cpt-err"); e.textContent = msg; form.classList.remove("cpt-non"); void form.offsetWidth; form.classList.add("cpt-non"); }
+  function occupe(form, oui) { var b = form.querySelector("[type=submit]"); b.disabled = oui; b.classList.toggle("cpt-charge", oui); }
+
+  /* ---------- inscription : une question par écran ---------- */
+  function inscrire() {
+    var d = { prenom: pre.prenom || "", email: pre.email || "", motdepasse: "", accord: false, dates: false, nouveautes: false }, e = 0;
+    var ETAPES = [
+      { t: "Comment tu t'appelles ?", s: "Ton prénom suffit.", c: function () { return champ({ name: "prenom", type: "text", maxlength: 40, autocomplete: "given-name", placeholder: "Ton prénom", "aria-label": "Prénom", value: d.prenom }); },
+        v: function (f) { d.prenom = f.prenom.value.trim(); return d.prenom ? null : "Indique ton prénom."; } },
+      { t: function () { return "Salut " + d.prenom + " ! Ton email ?"; }, s: "Utilise la même adresse que pour ton bilan si tu en as fait un.", c: function () { return champ({ name: "email", type: "email", maxlength: 160, autocomplete: "email", inputmode: "email", placeholder: "prenom.nom@gmail.com", "aria-label": "Adresse email", value: d.email }); },
+        v: function (f) { d.email = f.email.value.trim(); return window.csVerifEmail ? window.csVerifEmail(d.email).then(function (r) { return r.ok ? null : r.msg; }) : null; } },
+      { t: "Choisis un mot de passe", s: "8 caractères minimum. Une petite phrase, c'est facile à retenir.", c: function () {
+          var c = champ({ name: "mdp", type: "password", maxlength: 200, autocomplete: "new-password", placeholder: "Mot de passe", "aria-label": "Mot de passe", value: d.motdepasse }), j = h("div", { cls: "cpt-force", "aria-live": "polite" }, h("i"), h("i"), h("i"), h("i"), h("span", null, "")), i = c.querySelector("input");
+          i.addEventListener("input", function () { var v = i.value, n = v.length < 8 ? (v ? 1 : 0) : v.length >= 14 ? 4 : v.length >= 10 || /[^a-z]/i.test(v) && /[a-z]/i.test(v) ? 3 : 2; j.dataset.n = n; j.lastChild.textContent = ["", "Trop court", "Correct", "Bien", "Solide"][n]; });
+          return h("div", null, c, j); },
+        v: function (f) { d.motdepasse = f.mdp.value; return d.motdepasse.length >= 8 ? null : "Encore " + (8 - d.motdepasse.length) + " caractère" + (8 - d.motdepasse.length > 1 ? "s" : "") + "."; } },
+      { t: "Dernière étape", s: "Les emails sont facultatifs et tu peux changer d'avis quand tu veux.", c: function () {
+          return h("div", { cls: "cpt-coches" }, coche("cpt-dates", "M'écrire pour les dates clés Parcoursup", d.dates), coche("cpt-nouv", "M'écrire pour les nouveautés CapSup", d.nouveautes),
+            coche("cpt-ok", h("span", null, "J'ai 15 ans ou plus, ou l'accord d'un parent, et j'accepte la ", h("a", { href: "#politique-de-confidentialite", target: "_blank", rel: "noopener" }, "politique de confidentialité"), "."), d.accord)); },
+        v: function (f) { d.dates = f["cpt-dates"].checked; d.nouveautes = f["cpt-nouv"].checked; d.accord = f["cpt-ok"].checked; return d.accord ? null : "Coche la dernière case pour créer ton compte."; } }
+    ];
+    var pts = h("div", { cls: "cpt-pts", role: "progressbar", "aria-valuemin": 1, "aria-valuemax": ETAPES.length, "aria-label": "Étape" }, h("i", { cls: "cpt-pts-l" }), ETAPES.map(function () { return h("b"); }));
+    var zone = h("div", { cls: "cpt-zone" });
+    pose(cadre(h("div", null, pts, zone)));
+    function aller(n, sens) {
+      e = n; var E = ETAPES[n], dern = n === ETAPES.length - 1;
+      pts.style.setProperty("--p", n / (ETAPES.length - 1)); pts.setAttribute("aria-valuenow", n + 1);
+      pts.querySelectorAll("b").forEach(function (b, i) { b.className = i < n ? "fait" : i === n ? "ici" : ""; });
+      var f = h("form", { cls: "cpt-ecran cpt-g " + (sens < 0 ? "cpt-dg" : "cpt-dd"), novalidate: true, on: { submit: function (ev) {
+        ev.preventDefault(); if (f.dataset.o) return; f.dataset.o = "1"; f.querySelector(".cpt-err").textContent = ""; occupe(f, true);
+        Promise.resolve(E.v(f.elements)).then(function (err) {
+          if (err) throw new Error(err);
+          if (!dern) return aller(n + 1, 1);
+          return api("inscription", { prenom: d.prenom, email: d.email, motdepasse: d.motdepasse, accord: d.accord, prefs: { dates: d.dates, nouveautes: d.nouveautes }, favoris: locaux() })
+            .then(function (j) { pre = {}; charger(j); deposerAttente(); reussite("Bienvenue, " + j.compte.prenom + " !", function () { secours(j.code, true); }); });
+        }).catch(function (x) { delete f.dataset.o; occupe(f, false); secouer(f, x.message); });
+      } } },
+        h("h1", { cls: "cpt-q" }, typeof E.t === "function" ? E.t() : E.t), h("p", { cls: "cpt-sous" }, E.s), E.c(), h("p", { cls: "cpt-err", id: "cpt-err", role: "alert" }),
+        h("div", { cls: "cpt-act" }, h("button", { type: "button", cls: "cpt-ret", "aria-label": "Étape précédente", on: { click: function () { n ? aller(n - 1, -1) : (pre = {}, accueil()); } } }, ic("arrow_back")),
+          h("button", { type: "submit", cls: "cpt-btn cpt-p" }, h("span", null, dern ? "Créer mon compte" : "Continuer"), ic(dern ? "check" : "arrow_forward"))),
+        n === 0 ? h("p", { cls: "cpt-alt" }, "Déjà un compte ? ", h("button", { type: "button", on: { click: connecter } }, "Me connecter")) : null);
+      zone.replaceChildren(f); var i = f.querySelector("input"); if (i && !dern) i.focus({ preventScroll: true });
+    }
+    aller(0, 1);
+  }
+
+  /* ---------- connexion et mot de passe oublié ---------- */
+  function formulaire(o) {
+    var f = h("form", { cls: "cpt-ecran cpt-g cpt-dd", novalidate: true, on: { submit: function (ev) {
+      ev.preventDefault(); if (f.dataset.o) return; f.dataset.o = "1"; f.querySelector(".cpt-err").textContent = ""; occupe(f, true);
+      o.envoi(f.elements).catch(function (x) { delete f.dataset.o; occupe(f, false); secouer(f, x.message); });
+    } } }, h("h1", { cls: "cpt-q" }, o.t), h("p", { cls: "cpt-sous" }, o.s), o.champs, h("p", { cls: "cpt-err", id: "cpt-err", role: "alert" }),
+      h("div", { cls: "cpt-act" }, h("button", { type: "button", cls: "cpt-ret", "aria-label": "Retour", on: { click: o.retour } }, ic("arrow_back")), h("button", { type: "submit", cls: "cpt-btn cpt-p" }, h("span", null, o.b), ic("arrow_forward"))), o.bas);
+    pose(cadre(f), "input");
+  }
+  function connecter() {
+    pre = {};
+    formulaire({ t: "Content de te revoir", s: "Connecte-toi pour retrouver ton espace.", b: "Me connecter", retour: accueil,
+      champs: [champ({ name: "email", type: "email", autocomplete: "username", placeholder: "Adresse email", "aria-label": "Adresse email" }), champ({ name: "mdp", type: "password", autocomplete: "current-password", placeholder: "Mot de passe", "aria-label": "Mot de passe" })],
+      bas: h("p", { cls: "cpt-alt" }, h("button", { type: "button", on: { click: oubli } }, "Mot de passe oublié ?"), " · ", h("button", { type: "button", on: { click: inscrire } }, "Créer un compte")),
+      envoi: function (f) { return api("connexion", { email: f.email.value, motdepasse: f.mdp.value, favoris: locaux() }).then(function (j) { charger(j); deposerAttente(); reussite("Salut " + j.compte.prenom + " !", espace); }); } });
+  }
+  function oubli() {
+    formulaire({ t: "Nouveau mot de passe", s: "Saisis le code de secours que tu as gardé en créant ton compte.", b: "Valider", retour: connecter,
+      champs: [champ({ name: "email", type: "email", autocomplete: "username", placeholder: "Adresse email", "aria-label": "Adresse email" }), champ({ name: "code", type: "text", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", placeholder: "XXXX-XXXX-XXXX-XXXX", "aria-label": "Code de secours" }), champ({ name: "mdp", type: "password", autocomplete: "new-password", placeholder: "Nouveau mot de passe (8 caractères min.)", "aria-label": "Nouveau mot de passe" })],
+      bas: h("p", { cls: "cpt-alt" }, "Code perdu ? Écris-nous depuis l'adresse de ton compte à contact@capsup.org."),
+      envoi: function (f) { return api("secours", { email: f.email.value, code: f.code.value, motdepasse: f.mdp.value }).then(function (j) { charger(j); reussite("Mot de passe changé", function () { secours(j.code, false); }); }); } });
+  }
+
+  /* ---------- animation de réussite ---------- */
+  function reussite(txt, suite) {
+    var o = h("div", { cls: "cpt-fx", role: "status" }, h("div", { cls: "cpt-fx-c" }, svg('<svg viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg>', "cpt-fx-r"), h("p", null, txt)));
+    if (!doux()) { var co = ["#3b52d9", "#e07a12", "#FFB020", "#4f46e5", "#22a06b"], r = o.querySelector(".cpt-fx-r"); for (var i = 0; i < 26; i++) { var a = i / 26 * 6.283, l = 110 + (i * 37 % 90); r.appendChild(h("i", { style: "--x:" + Math.round(Math.cos(a) * l) + "px;--y:" + Math.round(Math.sin(a) * l) + "px;--r:" + (i * 83 % 360) + "deg;background:" + co[i % 5] })); } }
+    document.body.appendChild(o); setTimeout(function () { if (vue) suite(); }, 750); setTimeout(function () { o.remove(); }, 1500);
+  }
+  function secours(code, neuf) {
+    var ok = false, t = "CapSup — code de secours\nCompte : " + U.email + "\nCode : " + code + "\n\nCe code permet de choisir un nouveau mot de passe sur capsup.org (Mon compte > Mot de passe oublié). Garde-le pour toi.";
+    var suite = btn("Accéder à mon espace", function () { ok ? espace() : (suite.lastChild.textContent = "Continuer sans le garder", ok = true); }, "cpt-p");
+    function garde(b, m) { ok = true; b.lastChild.textContent = m; suite.lastChild.textContent = "Accéder à mon espace"; }
+    var cp = btn("Copier", function () { (navigator.clipboard ? navigator.clipboard.writeText(code) : Promise.reject()).then(function () { garde(cp, "Copié"); }, function () { cp.lastChild.textContent = "Note-le à la main"; }); }, "cpt-s", "content_copy");
+    var dl = btn("Télécharger", function () { var a = h("a", { href: URL.createObjectURL(new Blob([t], { type: "text/plain" })), download: "capsup-code-de-secours.txt" }); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000); garde(dl, "Téléchargé"); }, "cpt-s", "download");
+    pose(cadre(h("div", { cls: "cpt-ecran cpt-g cpt-dd" }, h("span", { cls: "cpt-cle" }, ic("key")), h("h1", { cls: "cpt-q" }, "Garde ce code de secours"),
+      h("p", { cls: "cpt-sous" }, (neuf ? "" : "L'ancien code ne marche plus. ") + "C'est lui qui te permettra de changer ton mot de passe si tu l'oublies. Il ne sera plus affiché."),
+      h("div", { cls: "cpt-code" }, code.split("-").map(function (x, i) { return h("span", { style: "--i:" + i }, x); })), h("div", { cls: "cpt-duo" }, cp, dl), suite)));
+  }
+
+  /* ---------- espace personnel ---------- */
+  var onglet = "favoris";
+  function espace() {
+    if (!vue || !U) return;
+    var corps = h("div", { cls: "cpt-corps", role: "tabpanel" }), T = [["favoris", "favorite", "Favoris"], ["bilans", "assignment", "Bilans"], ["abos", "notifications", "Abonnements"], ["reglages", "settings", "Réglages"]];
+    var barre = h("div", { cls: "cpt-ong", role: "tablist", "aria-label": "Mon compte" }, h("i", { cls: "cpt-ong-l" }), T.map(function (t) { return h("button", { type: "button", role: "tab", "data-o": t[0], on: { click: function () { montrer(t[0]); } } }, ic(t[1]), h("span", null, t[2])); }));
+    function montrer(o) {
+      onglet = o; barre.querySelectorAll("button").forEach(function (b) { var s = b.dataset.o === o; b.setAttribute("aria-selected", s); if (s) { var l = barre.firstChild; l.style.width = b.offsetWidth + "px"; l.style.transform = "translateX(" + b.offsetLeft + "px)"; } });
+      corps.replaceChildren(({ favoris: pFavoris, bilans: pBilans, abos: pAbos, reglages: pReglages })[o]());
+    }
+    function stat(n, t, o) { var s = h("strong", null, "0"); if (doux() || !n) s.textContent = n; else { var d = performance.now(); (function f(x) { var p = Math.min(1, (x - d) / 600); s.textContent = Math.max(0, Math.round(n * (1 - Math.pow(1 - p, 3)))); if (p < 1) requestAnimationFrame(f); })(d); } return h("button", { type: "button", cls: "cpt-stat", on: { click: function () { montrer(o); } } }, s, h("span", null, t)); }
+    var abo = (U.prefs.dates ? 1 : 0) + (U.prefs.nouveautes ? 1 : 0);
+    pose(h("div", { cls: "cpt-esp" }, h("header", { cls: "cpt-tete" }, h("span", { cls: "cpt-av", "aria-hidden": "true" }, U.prenom.slice(0, 1).toUpperCase()), h("div", { cls: "cpt-tete-t" }, h("h1", null, "Salut ", h("span", { cls: "cpt-deg" }, U.prenom)), h("p", null, "Ton espace d'orientation")),
+      h("div", { cls: "cpt-stats" }, stat(favs.length, favs.length > 1 ? "favoris" : "favori", "favoris"), stat(bilans.length, bilans.length > 1 ? "bilans" : "bilan", "bilans"), stat(abo, abo > 1 ? "emails activés" : "email activé", "abos"))), barre, corps));
+    espace.montrer = montrer; montrer(onglet);
+  }
+  function vide(i, t, s, b, p) { return h("div", { cls: "cpt-vide" }, h("span", { cls: "cpt-vide-i" }, ic(i)), h("h2", null, t), h("p", null, s), btn(b, function () { nav.aller(p); }, "cpt-p", "arrow_forward")); }
+  function logo(f) {
+    var ini = String(f.university || f.name).replace(/^(Lycée|Université|École|Ecole)\s+(de\s+|du\s+|des\s+)?/i, "").replace(/[^A-Za-zÀ-ÿ0-9 ]/g, " ").trim().split(/\s+/).slice(0, 2).map(function (w) { return w[0]; }).join("").toUpperCase(), d = (f.legacy || {}).logo_domain, i;
+    var s = h("span", { cls: "cmp-logo", "aria-hidden": "true" }, h("span", { cls: "cmp-logo-t" }, ini || "?"));
+    if (d) { i = h("img", { src: "https://www.google.com/s2/favicons?domain=" + d + "&sz=64", alt: "", loading: "lazy" }); i.onload = function () { if (i.naturalWidth <= 16) i.style.display = "none"; }; i.onerror = function () { i.style.display = "none"; }; s.appendChild(i); }
+    return s;
+  }
+  function pFavoris() {
+    var F = favs.map(function (id) { return window.csFormation && window.csFormation(id); }).filter(Boolean), sel = [];
+    if (!F.length) return vide("favorite", "Pas encore de favori", "Touche le cœur d'une formation pour la retrouver ici.", "Explorer les formations", "explorer");
+    var cmp = btn("Comparer", function () { nav.comparer(sel); }, "cpt-p cpt-cmp", "compare_arrows"), aide = h("p", { cls: "cpt-aide" });
+    function maj() { cmp.disabled = sel.length < 2; aide.textContent = sel.length ? sel.length + " sur 4 sélectionnée" + (sel.length > 1 ? "s" : "") : F.length > 1 ? "Sélectionne 2 à 4 formations pour les comparer." : ""; }
+    var g = h("div", { cls: "cpt-grille" }, F.map(function (f, i) {
+      var c = h("article", { cls: "cpt-fav", style: "--i:" + Math.min(i, 12) }, h("div", { cls: "cpt-fav-h" }, logo(f), h("div", null, h("h2", null, f.name), h("p", null, f.university + " · " + f.city)),
+        h("button", { type: "button", cls: "cs-fav cs-fav-on", "aria-label": "Retirer " + f.name + " des favoris", on: { click: function () { c.classList.add("cpt-part"); setTimeout(function () { C.basculer(f.id); if (vue && U) espace(); }, doux() ? 0 : 260); } } }, svg('<svg viewBox="0 0 24 24"><path d="M12 20.5S3.5 15.6 3.5 9.3A4.8 4.8 0 0 1 12 6.4a4.8 4.8 0 0 1 8.5 2.9c0 6.3-8.5 11.2-8.5 11.2Z"/></svg>'))),
+        h("dl", null, h("div", null, h("dt", null, "Sélectivité"), h("dd", null, f.selectivityRate == null ? "Non disponible" : String(Math.round(f.selectivityRate * 10) / 10).replace(".", ",") + " %")), h("div", null, h("dt", null, "Frais"), h("dd", null, f.feesDisplay || "Non disponible"))),
+        h("div", { cls: "cpt-fav-a" }, h("button", { type: "button", cls: "cpt-sel", "aria-pressed": "false", on: { click: function (ev) { var k = sel.indexOf(f.id); if (k >= 0) sel.splice(k, 1); else if (sel.length < 4) sel.push(f.id); else return bulle("4 formations au maximum"); ev.currentTarget.setAttribute("aria-pressed", k < 0); ev.currentTarget.lastChild.textContent = k < 0 ? "Sélectionnée" : "Sélectionner"; maj(); } } }, ic("check"), h("span", null, "Sélectionner")),
+          h("a", { href: "#formation/" + f.id, on: { click: function (ev) { ev.preventDefault(); nav.fiche(f.id); } } }, "Voir la fiche")));
+      return c;
+    }));
+    maj(); return h("div", null, F.length > 1 ? h("div", { cls: "cpt-outils" }, aide, cmp) : null, g);
+  }
+  function pBilans() {
+    if (!bilans.length) return vide("assignment", "Pas encore de bilan ici", "Tu en as déjà reçu un par email ? Ouvre son lien sur cet appareil en restant connecté : il se rangera ici.", "Faire mon bilan", "mon-bilan");
+    return h("div", { cls: "cpt-liste" }, bilans.map(function (b, i) {
+      var noms = (b.voies || []).map(function (id) { var f = window.csFormation && window.csFormation(id); return f && f.name + " · " + f.university; }).filter(Boolean), sup = h("button", { type: "button", cls: "cpt-lien cpt-rouge", on: { click: function () {
+        if (!sup.dataset.s) { sup.dataset.s = 1; sup.textContent = "Confirmer la suppression"; return; }
+        api("bilan-supprimer", { id: b.id }).then(function () { bilans = bilans.filter(function (x) { return x !== b; }); refus[b.raw] = 0; dire(); espace(); }, function (e) { bulle(e.message); }); } } }, "Supprimer");
+      return h("article", { cls: "cpt-bil", style: "--i:" + i }, h("div", { cls: "cpt-bil-d" }, ic("assignment"), h("div", null, h("h2", null, b.date ? "Bilan du " + dateFr(b.date) : "Bilan"), h("p", null, b.n + (b.n > 1 ? " formations proposées" : " formation proposée")))),
+        noms.length ? h("ol", null, noms.map(function (n) { return h("li", null, n); })) : null, h("div", { cls: "cpt-bil-a" }, h("a", { href: "#bilan/" + b.raw, cls: "cpt-btn cpt-p" }, h("span", null, "Relire ce bilan"), ic("arrow_forward")), sup));
+    }));
+  }
+  function inter(k, t, s) {
+    var i = h("input", { type: "checkbox", role: "switch", checked: U.prefs[k], on: { change: function () { var v = i.checked, o = {}; o[k] = v; U.prefs[k] = v; api("preferences", o).then(function () { bulle(v ? "Emails activés" : "Emails désactivés"); }, function (e) { U.prefs[k] = i.checked = !v; bulle(e.message); }); } } });
+    return h("label", { cls: "cpt-inter" }, h("span", null, h("strong", null, t), h("small", null, s)), i, h("i", { "aria-hidden": "true" }));
+  }
+  function pAbos() {
+    return h("div", { cls: "cpt-deux" }, h("section", { cls: "cpt-bloc cpt-offre" }, h("span", { cls: "cpt-puce" }, "Actif"), h("h2", null, "CapSup gratuit"), h("p", null, "Aucun paiement et aucune carte enregistrée."), h("ul", null, ["Toutes les fiches formation", "Comparateur et favoris", "Bilan d'orientation, gratuit pendant le lancement"].map(function (x) { return h("li", null, ic("check"), x); }))),
+      h("section", { cls: "cpt-bloc" }, h("h2", null, "Mes emails"), h("p", null, "Ces envois n'ont pas encore commencé : ton choix sera appliqué dès le premier. Les emails de tes bilans ne sont pas concernés."), inter("dates", "Dates clés Parcoursup", "Des rappels avant les grandes échéances"), inter("nouveautes", "Nouveautés CapSup", "Nouvelles formations et fonctionnalités")));
+  }
+  function mini(t, champs, b, envoi, cls) {
+    var f = h("form", { cls: "cpt-bloc " + (cls || ""), novalidate: true, on: { submit: function (ev) { ev.preventDefault(); f.querySelector(".cpt-err").textContent = ""; occupe(f, true); envoi(f.elements, f).then(function () { occupe(f, false); }, function (e) { occupe(f, false); secouer(f, e.message); }); } } }, h("h2", null, t), champs, h("p", { cls: "cpt-err", role: "alert" }), h("button", { type: "submit", cls: "cpt-btn " + (cls ? "cpt-dan" : "cpt-s") }, h("span", null, b)));
+    return f;
+  }
+  function pReglages() {
+    return h("div", { cls: "cpt-deux cpt-regl" },
+      mini("Mon profil", [h("p", null, U.email), champ({ name: "prenom", type: "text", value: U.prenom, maxlength: 40, "aria-label": "Prénom" })], "Enregistrer", function (f) { return api("profil", { prenom: f.prenom.value }).then(function (j) { U.prenom = j.prenom; dire(); espace(); bulle("Prénom enregistré"); }); }),
+      mini("Mot de passe", [champ({ name: "ancien", type: "password", autocomplete: "current-password", placeholder: "Mot de passe actuel", "aria-label": "Mot de passe actuel" }), champ({ name: "nouveau", type: "password", autocomplete: "new-password", placeholder: "Nouveau mot de passe", "aria-label": "Nouveau mot de passe" })], "Changer", function (f, el) { return api("motdepasse", { ancien: f.ancien.value, nouveau: f.nouveau.value }).then(function () { el.reset(); bulle("Mot de passe changé"); }); }),
+      h("section", { cls: "cpt-bloc" }, h("h2", null, "Mes données"), h("p", null, "Télécharge tout ce que contient ton compte, ou déconnecte cet appareil."), h("div", { cls: "cpt-duo" }, btn("Télécharger", function () { var a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify({ compte: U, favoris: favs, bilans: bilans }, null, 2)], { type: "application/json" })), download: "capsup-mes-donnees.json" }); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000); }, "cpt-s", "download"), btn("Me déconnecter", function () { api("deconnexion").then(function () { onglet = "favoris"; fermer(); }, function (e) { bulle(e.message); }); }, "cpt-s", "logout"))),
+      mini("Supprimer mon compte", [h("p", null, "Tes favoris, tes bilans et tes abonnements seront effacés définitivement."), champ({ name: "mdp", type: "password", autocomplete: "current-password", placeholder: "Mot de passe pour confirmer", "aria-label": "Mot de passe pour confirmer" })], "Supprimer définitivement", function (f) { return api("supprimer", { motdepasse: f.mdp.value }).then(function () { onglet = "favoris"; fermer(); bulle("Compte supprimé"); }); }, "cpt-zd"));
+  }
+
+  document.addEventListener("input", function (ev) { var f = ev.target.closest && ev.target.closest(".cpt form"), e = f && f.querySelector(".cpt-err"); if (e) e.textContent = ""; });
+
+  if (!pret) api("moi").then(charger, function (e) { if (!pret) { pret = true; dire(); } }).then(dessiner);
+})();
