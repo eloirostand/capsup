@@ -1,5 +1,9 @@
 /* CapSup v101 — comptes : favoris et suivi des vœux, étapes Parcoursup, bilans, invitations, abonnements. Parle à /api/compte (session dans un cookie non lisible ici).
    Sans compte, les favoris restent dans ce navigateur ; ils rejoignent le compte à l'inscription ou à la connexion. */
+/* Icônes : invisibles tant que leur police n'est pas prête (sinon leur nom s'affiche en toutes lettres) */
+if (document.fonts && document.fonts.load) document.fonts.load('24px "Material Symbols Outlined"').then(function (f) { if (f.length) document.documentElement.classList.add("cs-icones"); }, function () {});
+else document.documentElement.classList.add("cs-icones");
+
 (function () {
   "use strict";
   var LS = { fav: "cs_favoris", on: "cs_compte", raw: "cs_bilan_attente", ami: "cs_ami" };
