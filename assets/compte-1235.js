@@ -6,7 +6,7 @@ else document.documentElement.classList.add("cs-icones");
 
 (function () {
   "use strict";
-  var LS = { fav: "cs_favoris", on: "cs_compte", raw: "cs_bilan_attente", ami: "cs_ami" };
+  var LS = { fav: "cs_favoris", on: "cs_compte", raw: "cs_bilan_attente", ami: "cs_ami", deja: "cs_deja", inv: "cs_invit" };
   function lire(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function ecrire(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
   function locaux() { try { var l = JSON.parse(lire(LS.fav) || "[]"); return Array.isArray(l) ? l.filter(function (x) { return typeof x === "string"; }) : []; } catch (e) { return []; } }
@@ -23,7 +23,7 @@ else document.documentElement.classList.add("cs-icones");
         throw new Error(j.erreur || (r.status === 429 ? "Trop de demandes. Réessaie dans une minute." : "Service indisponible pour le moment. Réessaie dans quelques minutes."));
       }); }, function () { throw new Error("Pas de connexion internet. Réessaie dans un instant."); });
   }
-  function charger(j) { U = j.compte; favs = j.favoris || []; bilans = j.bilans || []; suivi = j.suivi || { f: {}, t: {} }; pret = true; ecrire(LS.on, "1"); ecrire(LS.fav, null); dire(); }
+  function charger(j) { U = j.compte; favs = j.favoris || []; bilans = j.bilans || []; suivi = j.suivi || { f: {}, t: {} }; pret = true; ecrire(LS.on, "1"); ecrire(LS.deja, "1"); ecrire(LS.fav, null); dire(); }
   function fermer() { var avait = U; U = null; bilans = []; suivi = { f: {}, t: {} }; favs = locaux(); pret = true; ecrire(LS.on, null); dire(); if (avait && vue) accueil(); }
   function deposerAttente() { var r = null; try { r = sessionStorage.getItem(LS.raw); sessionStorage.removeItem(LS.raw); } catch (e) {} return r ? C.ajouterBilan(r) : Promise.resolve(); }
 
@@ -52,6 +52,7 @@ else document.documentElement.classList.add("cs-icones");
       vue = el; nav = n; var o = document.querySelector(".cs-bulle"); if (o) o.remove(); dessiner();
       return function () { if (vue === el) vue = null; };
     },
+    vitrine: vitrine,
     monterListe: function (el, n) {
       var f = function () { listePartagee(el, n); }; f(); window.addEventListener("hashchange", f);
       return function () { window.removeEventListener("hashchange", f); };
@@ -89,11 +90,76 @@ else document.documentElement.classList.add("cs-icones");
   }
   function cadre(contenu) { return h("div", { cls: "cpt-porte" }, decor(), h("div", { cls: "cpt-carte" }, contenu)); }
 
+  /* ---------- invitation à créer un compte : encadré et section de l'accueil ---------- */
+  function mesurer(n, d) { try { if (window.umami && umami.track) umami.track(n, d); } catch (e) {} }
+  var ATOUTS = [["favorite", "Tes vœux suivis un par un", "Un statut et une note privée pour chaque formation."], ["event", "Les dates Parcoursup sous les yeux", "Un compte à rebours, et des rappels par email au choix."], ["assignment", "Tes bilans toujours à portée", "Relis-les quand tu veux, sur tous tes appareils."], ["group", "Ta liste à montrer à tes proches", "Un lien à envoyer, sans tes notes."]];
+  function atouts(n) { return h("ul", { cls: "inv-at" }, ATOUTS.slice(0, n).map(function (a, i) { return h("li", { style: "--i:" + i }, h("span", { cls: "inv-i inv-i" + i }, ic(a[0])), h("div", null, h("strong", null, a[1]), h("span", null, a[2]))); })); }
+  // Aperçu animé de l'espace : un exemple, sans donnée réelle
+  function apercu() {
+    var j = new Date().toLocaleDateString("sv-SE"), p = DATES.filter(function (x) { return x[0] >= j; })[0], n = p && Math.round((new Date(p[0] + "T12:00:00") - new Date(j + "T12:00:00")) / 864e5);
+    function ligne(i, t, s, a, b) { return h("div", { cls: "inv-l", style: "--i:" + i }, h("span", { cls: "inv-co" }, ic("favorite")), h("div", null, h("strong", null, t), h("span", null, s)), h("span", { cls: "inv-st" }, h("i", { cls: "inv-" + a[0] }, a[1]), b ? h("i", { cls: "inv-b inv-" + b[0] }, b[1]) : null)); }
+    return h("div", { cls: "inv-ap", "aria-hidden": "true" },
+      h("div", { cls: "inv-c" }, h("div", { cls: "inv-h" }, h("span", { cls: "inv-av" }, "L"), h("div", null, h("strong", null, "Salut Léa"), h("span", null, "Exemple d'espace CapSup")), p ? h("span", { cls: "inv-j" }, n ? "J-" + n : "Jour J") : null),
+        ligne(0, "Licence Droit", "Paris-Panthéon-Assas", ["v", "Vœu prévu"], ["ok", "Confirmé"]), ligne(1, "CPGE ECG", "Lycée Henri-IV", ["v", "Vœu prévu"]), ligne(2, "Licence de droit", "Lyon 3", ["e", "À étudier"], ["v", "Vœu prévu"]),
+        h("div", { cls: "inv-pr" }, h("span", null, "Étapes Parcoursup"), h("b", null, h("i")))),
+      h("div", { cls: "inv-fl" }, h("span", { cls: "inv-i inv-i2" }, ic("assignment")), h("div", null, h("strong", null, "Ton bilan"), h("span", null, "Rangé dans ton espace"))));
+  }
+  function deg(t) { var i = t.lastIndexOf(" "); return [t.slice(0, i + 1), h("span", { cls: "cs-deg" }, t.slice(i + 1))]; }
+  function versCompte(p, login) { pre = login ? { direct: 1, login: 1 } : p ? { prenom: p } : { direct: 1 }; if (location.pathname === "/") { location.hash = "compte"; setTimeout(function () { window.scrollTo({ top: 0, behavior: "instant" }); }, 60); } else { try { sessionStorage.setItem("cs_pre", JSON.stringify(pre)); } catch (e) {} location.href = "/#compte"; } }
+  try { pre = JSON.parse(sessionStorage.getItem("cs_pre") || "{}"); sessionStorage.removeItem("cs_pre"); } catch (e) {}
+
+  function vitrine(el) {
+    function f() {
+      if (U || lire(LS.on)) return el.replaceChildren();
+      if (el.firstChild) return;
+      el.replaceChildren(h("section", { cls: "inv-v", "aria-labelledby": "inv-v-t" }, h("div", { cls: "inv-v-c" }, apercu(), h("div", { cls: "inv-v-t" },
+        h("p", { cls: "inv-sur" }, "Nouveau"), h("h2", { id: "inv-v-t" }, deg("Ton espace CapSup")), h("p", { cls: "inv-so" }, "Un compte gratuit pour préparer Parcoursup sans rien perdre en route."), atouts(4),
+        h("div", { cls: "inv-ac" }, btn("Créer mon compte", function () { mesurer("invitation-acceptee", { ou: "accueil" }); versCompte(); }, "cpt-p", "person_add"), h("button", { type: "button", cls: "inv-lien", on: { click: function () { versCompte("", true); } } }, "J'ai déjà un compte"))))));
+    }
+    f(); window.addEventListener("cs-compte", f);
+    return function () { window.removeEventListener("cs-compte", f); };
+  }
+
+  function inviter() {
+    if (document.querySelector("dialog.inv")) return;
+    var n = favs.length, fic = /^#formation\//.test(location.hash) || /^\/formations\/./.test(location.pathname), ctx = n ? "favoris" : fic ? "fiche" : "visite", oui = false;
+    var T = { favoris: [n > 1 ? "Garde tes " + n + " favoris" : "Garde ton favori", n > 1 ? "Ils ne sont enregistrés que sur cet appareil. Avec un compte, tu les retrouves partout." : "Il n'est enregistré que sur cet appareil. Avec un compte, tu le retrouves partout."],
+      fiche: ["Une formation te plaît ? Garde-la", "Crée ton espace gratuit pour réunir tes vœux, tes échéances et tes bilans."], visite: ["Ton orientation, réunie au même endroit", "Crée ton espace gratuit pour préparer Parcoursup sans rien perdre en route."] }[ctx];
+    if (ctx === "visite") T[2] = [T[0].slice(0, 17), h("span", { cls: "cs-deg" }, "réunie au même endroit")];
+    var i = h("input", { cls: "cpt-in", name: "prenom", type: "text", maxlength: 40, autocomplete: "given-name", placeholder: "Ton prénom", "aria-label": "Ton prénom" });
+    var d = h("dialog", { cls: "inv", "aria-labelledby": "inv-t" }, h("div", { cls: "inv-g" }, apercu()),
+      h("div", { cls: "inv-d" }, h("h2", { id: "inv-t", tabindex: "-1", autofocus: true }, T[2] || deg(T[0])), h("p", { cls: "inv-so" }, T[1]), atouts(3),
+        h("form", { cls: "inv-f", novalidate: true, on: { submit: function (ev) { ev.preventDefault(); oui = true; mesurer("invitation-acceptee", { ou: ctx }); d.close(); versCompte(i.value.trim()); } } }, i, h("button", { type: "submit", cls: "cpt-btn cpt-p" }, h("span", null, "Créer mon compte"), ic("arrow_forward"))),
+        h("p", { cls: "inv-pt" }, "Gratuit, sans carte bancaire. ", h("button", { type: "button", cls: "inv-lien", on: { click: function () { oui = true; d.close(); versCompte("", true); } } }, "J'ai déjà un compte"))),
+      h("button", { type: "button", cls: "inv-x", "aria-label": "Fermer", on: { click: function () { d.close(); } } }, ic("close")));
+    d.addEventListener("click", function (ev) { if (ev.target === d) d.close(); }); // clic à côté
+    d.addEventListener("close", function () { document.documentElement.classList.remove("inv-on"); d.remove(); if (!oui) mesurer("invitation-fermee", { ou: ctx }); });
+    var v = vuInvit(); ecrire(LS.inv, JSON.stringify({ n: v.n + 1, t: Date.now() }));
+    document.body.appendChild(d); document.documentElement.classList.add("inv-on"); d.showModal(); mesurer("invitation-affichee", { ou: ctx });
+  }
+  function vuInvit() { try { var v = JSON.parse(lire(LS.inv) || "{}"); return { n: +v.n || 0, t: +v.t || 0 }; } catch (e) { return { n: 0, t: 0 }; } }
+  // Au bon moment seulement : 12 s de visite et un premier geste, ou un 2e favori. Jamais pendant le bilan, une saisie ou une fenêtre ouverte.
+  // Fermée : pas avant 14 jours, puis 30, et 3 fois au plus.
+  (function () {
+    if (!window.HTMLDialogElement || !HTMLDialogElement.prototype.showModal) return;
+    var s = 0, geste = false, g = function () { geste = true; }, depart = favs.length;
+    ["scroll", "pointerdown", "keydown"].forEach(function (x) { window.addEventListener(x, g, { passive: true, once: true }); });
+    var t = setInterval(function () {
+      if (U || lire(LS.on) || lire(LS.deja)) return clearInterval(t);
+      if (document.hidden) return; s++;
+      var v = vuInvit(); if (v.n >= 3 || (v.n && Date.now() - v.t < (v.n > 1 ? 30 : 14) * 864e5)) return clearInterval(t);
+      if (!(s >= 12 && geste) && !(favs.length >= 2 && favs.length > depart)) return;
+      if (/^#(compte|liste|bilan|mon-bilan|avis|contact|mentions-legales|politique-de-confidentialite|charte-de-neutralite)/.test(location.hash) || /^\/avis/.test(location.pathname)) return;
+      var a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || document.querySelector('[role="dialog"],dialog[open],header [aria-expanded="true"],.cs-bulle')) return;
+      inviter();
+    }, 1000);
+  })();
+
   /* ---------- entrée ---------- */
   function dessiner() { if (!vue) return; if (!pret) return pose(h("div", { cls: "cpt-att" }, h("span", { cls: "cpt-rond" }), "Ouverture de ton espace…")); U ? espace() : accueil(); }
   function accueil() {
     if (!vue) return;
-    if (pre.email || pre.prenom) return inscrire();
+    if (pre.email || pre.prenom || pre.direct) return pre.login ? connecter() : inscrire();
     var n = favs.length;
     pose(cadre(h("div", { cls: "cpt-ecran" },
       h("img", { src: "/logo-capsup-1109.png", alt: "", width: 64, height: 64, cls: "cpt-logo" }),
@@ -141,7 +207,7 @@ else document.documentElement.classList.add("cs-icones");
           if (err) throw new Error(err);
           if (!dern) return aller(n + 1, 1);
           return api("inscription", { prenom: d.prenom, email: d.email, motdepasse: d.motdepasse, accord: d.accord, prefs: { dates: d.dates, nouveautes: d.nouveautes }, favoris: locaux(), parrain: ami() })
-            .then(function (j) { pre = {}; try { sessionStorage.removeItem(LS.ami); } catch (e) {} charger(j); deposerAttente(); reussite("Bienvenue, " + j.compte.prenom + " !", function () { secours(j.code, true); }); });
+            .then(function (j) { pre = {}; try { sessionStorage.removeItem(LS.ami); } catch (e) {} charger(j); mesurer("compte-cree"); deposerAttente(); reussite("Bienvenue, " + j.compte.prenom + " !", function () { secours(j.code, true); }); });
         }).catch(function (x) { delete f.dataset.o; occupe(f, false); secouer(f, x.message); });
       } } },
         h("h1", { cls: "cpt-q" }, typeof E.t === "function" ? E.t() : E.t), h("p", { cls: "cpt-sous" }, E.s), E.c(), h("p", { cls: "cpt-err", id: "cpt-err", role: "alert" }),
@@ -150,7 +216,7 @@ else document.documentElement.classList.add("cs-icones");
         n === 0 ? h("p", { cls: "cpt-alt" }, "Déjà un compte ? ", h("button", { type: "button", on: { click: connecter } }, "Me connecter")) : null);
       zone.replaceChildren(f); var i = f.querySelector("input"); if (i && !dern) i.focus({ preventScroll: true });
     }
-    aller(0, 1);
+    aller(pre.prenom && !pre.email ? 1 : 0, 1); // prénom déjà donné dans l'invitation : on passe à l'email
   }
 
   /* ---------- connexion et mot de passe oublié ---------- */
