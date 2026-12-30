@@ -94,17 +94,19 @@ else document.documentElement.classList.add("cs-icones");
 
   /* ---------- invitation à créer un compte : encadré et section de l'accueil ---------- */
   function mesurer(n, d) { try { if (window.umami && umami.track) umami.track(n, d); } catch (e) {} }
-  var ATOUTS = [["favorite", "Tes vœux suivis un par un", "Pour chacun : les tâches à faire, ta lettre et tes notes."], ["event", "Les dates Parcoursup sous les yeux", "Un compte à rebours, et des rappels par email au choix."], ["assignment", "Tes bilans toujours à portée", "Relis-les quand tu veux, sur tous tes appareils."], ["group", "Ta liste à montrer à tes proches", "Un lien à envoyer, sans tes notes."]];
-  function atouts(n) { return h("ul", { cls: "inv-at" }, ATOUTS.slice(0, n).map(function (a, i) { return h("li", { style: "--i:" + i }, h("span", { cls: "inv-i inv-i" + i }, ic(a[0])), h("div", null, h("strong", null, a[1]), h("span", null, a[2]))); })); }
+  // icône, titre, détail, couleur. L'encadré montre les 3 premiers, l'accueil les montre tous.
+  var ATOUTS = [["fact_check", "Tes tâches, vœu par vœu", "Quoi faire et avant quelle date, les plus urgentes en premier.", 0], ["edit_note", "Tes lettres de motivation", "Un espace pour les écrire, avec des questions pour démarrer.", 2], ["event", "Tes dates et tes rappels", "Compte à rebours, portes ouvertes, oraux, et des emails au choix.", 1],
+    ["favorite", "Tes vœux suivis", "Un statut et une note privée pour chacun.", 0], ["assignment", "Tes bilans gardés", "Relis-les quand tu veux, sur tous tes appareils.", 2], ["group", "Ta liste à montrer", "Un lien pour tes proches, sans tes notes ni tes lettres.", 3]];
+  function atouts(n) { return h("ul", { cls: "inv-at" }, ATOUTS.slice(0, n).map(function (a, i) { return h("li", { style: "--i:" + i }, h("span", { cls: "inv-i inv-i" + a[3] }, ic(a[0])), h("div", null, h("strong", null, a[1]), h("span", null, a[2]))); })); }
   // Aperçu animé de l'espace : un exemple, sans donnée réelle
   function apercu() {
     var j = new Date().toLocaleDateString("sv-SE"), p = DATES.filter(function (x) { return x[0] >= j; })[0], n = p && Math.round((new Date(p[0] + "T12:00:00") - new Date(j + "T12:00:00")) / 864e5);
     function ligne(i, t, s, a, b) { return h("div", { cls: "inv-l", style: "--i:" + i }, h("span", { cls: "inv-co" }, ic("favorite")), h("div", null, h("strong", null, t), h("span", null, s)), h("span", { cls: "inv-st" }, h("i", { cls: "inv-" + a[0] }, a[1]), b ? h("i", { cls: "inv-b inv-" + b[0] }, b[1]) : null)); }
     return h("div", { cls: "inv-ap", "aria-hidden": "true" },
       h("div", { cls: "inv-c" }, h("div", { cls: "inv-h" }, h("span", { cls: "inv-av" }, "L"), h("div", null, h("strong", null, "Salut Léa"), h("span", null, "Exemple d'espace CapSup")), p ? h("span", { cls: "inv-j" }, n ? "J-" + n : "Jour J") : null),
-        ligne(0, "Licence Droit", "Paris-Panthéon-Assas", ["v", "Vœu prévu"], ["ok", "Confirmé"]), ligne(1, "CPGE ECG", "Lycée Henri-IV", ["v", "Vœu prévu"]), ligne(2, "Licence de droit", "Lyon 3", ["e", "À étudier"], ["v", "Vœu prévu"]),
-        h("div", { cls: "inv-pr" }, h("span", null, "Étapes Parcoursup"), h("b", null, h("i")))),
-      h("div", { cls: "inv-fl" }, h("span", { cls: "inv-i inv-i2" }, ic("assignment")), h("div", null, h("strong", null, "Ton bilan"), h("span", null, "Rangé dans ton espace"))));
+        ligne(0, "Licence Droit", "Paris-Panthéon-Assas", ["v", "Vœu prévu"], ["ok", "Confirmé"]), ligne(1, "CPGE ECG", "Lycée Henri-IV", ["o", "Lettre en cours"], ["ok", "Lettre relue"]), ligne(2, "Licence de droit", "Lyon 3", ["e", "À étudier"], ["v", "Vœu prévu"]),
+        h("div", { cls: "inv-pr" }, h("span", null, "Tâches Parcoursup"), h("b", null, h("i")))),
+      h("div", { cls: "inv-fl" }, h("span", { cls: "inv-i inv-i2" }, ic("edit_note")), h("div", null, h("strong", null, "Ta lettre"), h("span", null, "Enregistrée toute seule"))));
   }
   function deg(t) { var i = t.lastIndexOf(" "); return [t.slice(0, i + 1), h("span", { cls: "cs-deg" }, t.slice(i + 1))]; }
   function versCompte(p, login) { pre = login ? { direct: 1, login: 1 } : p ? { prenom: p } : { direct: 1 }; if (location.pathname === "/") { location.hash = "compte"; setTimeout(function () { window.scrollTo({ top: 0, behavior: "instant" }); }, 60); } else { try { sessionStorage.setItem("cs_pre", JSON.stringify(pre)); } catch (e) {} location.href = "/#compte"; } }
@@ -115,7 +117,7 @@ else document.documentElement.classList.add("cs-icones");
       if (U || lire(LS.on)) return el.replaceChildren();
       if (el.firstChild) return;
       el.replaceChildren(h("section", { cls: "inv-v", "aria-labelledby": "inv-v-t" }, h("div", { cls: "inv-v-c" }, apercu(), h("div", { cls: "inv-v-t" },
-        h("p", { cls: "inv-sur" }, "Nouveau"), h("h2", { id: "inv-v-t" }, deg("Ton espace CapSup")), h("p", { cls: "inv-so" }, "Un compte gratuit pour préparer Parcoursup sans rien perdre en route."), atouts(4),
+        h("p", { cls: "inv-sur" }, "Nouveau"), h("h2", { id: "inv-v-t" }, deg("Ton espace CapSup")), h("p", { cls: "inv-so" }, "Un compte gratuit pour préparer Parcoursup, de la première idée à la confirmation de tes vœux."), atouts(6),
         h("div", { cls: "inv-ac" }, btn("Créer mon compte", function () { mesurer("invitation-acceptee", { ou: "accueil" }); versCompte(); }, "cpt-p", "person_add"), h("button", { type: "button", cls: "inv-lien", on: { click: function () { versCompte("", true); } } }, "J'ai déjà un compte"))))));
     }
     f(); window.addEventListener("cs-compte", f);
@@ -125,8 +127,8 @@ else document.documentElement.classList.add("cs-icones");
   function inviter() {
     if (document.querySelector("dialog.inv")) return;
     var n = favs.length, fic = /^#formation\//.test(location.hash) || /^\/formations\/./.test(location.pathname), ctx = n ? "favoris" : fic ? "fiche" : "visite", oui = false;
-    var T = { favoris: [n > 1 ? "Garde tes " + n + " favoris" : "Garde ton favori", n > 1 ? "Ils ne sont enregistrés que sur cet appareil. Avec un compte, tu les retrouves partout." : "Il n'est enregistré que sur cet appareil. Avec un compte, tu le retrouves partout."],
-      fiche: ["Une formation te plaît ? Garde-la", "Crée ton espace gratuit pour réunir tes vœux, tes échéances et tes bilans."], visite: ["Ton orientation, réunie au même endroit", "Crée ton espace gratuit pour préparer Parcoursup sans rien perdre en route."] }[ctx];
+    var T = { favoris: [n > 1 ? "Garde tes " + n + " favoris" : "Garde ton favori", n > 1 ? "Ils ne sont enregistrés que sur cet appareil. Avec un compte, tu les retrouves partout, avec les tâches de chaque vœu." : "Il n'est enregistré que sur cet appareil. Avec un compte, tu le retrouves partout, avec ses tâches Parcoursup."],
+      fiche: ["Une formation te plaît ? Garde-la", "Avec un compte gratuit, tu vois quoi faire pour en faire un vœu, et tu y prépares ta lettre."], visite: ["Ton orientation, réunie au même endroit", "Tes vœux, tes tâches Parcoursup, tes lettres et tes bilans dans un espace gratuit."] }[ctx];
     if (ctx === "visite") T[2] = [T[0].slice(0, 17), h("span", { cls: "cs-deg" }, "réunie au même endroit")];
     var i = h("input", { cls: "cpt-in", name: "prenom", type: "text", maxlength: 40, autocomplete: "given-name", placeholder: "Ton prénom", "aria-label": "Ton prénom" });
     var d = h("dialog", { cls: "inv", "aria-labelledby": "inv-t" }, h("div", { cls: "inv-g" }, apercu()),
@@ -166,7 +168,7 @@ else document.documentElement.classList.add("cs-icones");
     pose(cadre(h("div", { cls: "cpt-ecran" },
       h("img", { src: "/logo-capsup-1109.png", alt: "", width: 64, height: 64, cls: "cpt-logo" }),
       h("h1", null, "Ton espace ", h("span", { cls: "cpt-deg" }, "CapSup")),
-      h("p", { cls: "cpt-sous" }, n ? "Tu as " + n + (n > 1 ? " favoris" : " favori") + " sur cet appareil. Crée ton compte pour " + (n > 1 ? "les" : "le") + " retrouver partout." : "Tes vœux, tes échéances Parcoursup et tes bilans au même endroit. Gratuit."),
+      h("p", { cls: "cpt-sous" }, n ? "Tu as " + n + (n > 1 ? " favoris" : " favori") + " sur cet appareil. Crée ton compte pour " + (n > 1 ? "les" : "le") + " retrouver partout et suivre tes tâches Parcoursup." : "Tes vœux, tes tâches Parcoursup, tes lettres de motivation et tes bilans au même endroit. Gratuit."),
       btn("Créer mon compte", inscrire, "cpt-p", "person_add"), btn("Me connecter", connecter, "cpt-s", "login"))));
   }
   function champ(o) {
@@ -304,7 +306,7 @@ else document.documentElement.classList.add("cs-icones");
   }
   function pFavoris() {
     var F = favs.map(fiche).filter(Boolean), sel = [];
-    if (!F.length) return vide("favorite", "Pas encore de favori", "Touche le cœur d'une formation pour la retrouver ici et suivre ton vœu.", "Explorer les formations", "explorer");
+    if (!F.length) return vide("favorite", "Pas encore de favori", "Touche le cœur d'une formation pour la retrouver ici, voir ses tâches Parcoursup et préparer ta lettre.", "Explorer les formations", "explorer");
     var rang = ["oui", "confirme", "voeu", "attente", "", "non"];
     F.sort(function (a, b) { return rang.indexOf(sv(a.id).s) - rang.indexOf(sv(b.id).s); });
     var cmp = btn("Comparer", function () { nav.comparer(sel); }, "cpt-p cpt-cmp", "compare_arrows"), aide = h("p", { cls: "cpt-aide" }), eq = h("div");
@@ -366,7 +368,7 @@ else document.documentElement.classList.add("cs-icones");
   function pInviter() {
     var z = h("div", { cls: "cpt-att cpt-att-p" }, h("span", { cls: "cpt-rond" })), am = h("strong", { cls: "cpt-j" }, String(U.amis || 0)), aml = h("p", null, "");
     var compteAmis = function () { am.textContent = U.amis || 0; aml.textContent = U.amis > 1 ? "amis ont créé leur compte avec ton lien" : U.amis ? "ami a créé son compte avec ton lien" : "Personne n'a encore utilisé ton lien"; }; compteAmis();
-    api("parrainage").then(function (j) { U.amis = j.amis; compteAmis(); z.replaceWith(h("div", { cls: "cpt-part-z" }, partage("Je prépare mes vœux Parcoursup sur CapSup : 343 formations comparées et un bilan d'orientation gratuit.", location.origin + "/?p=" + j.code))); }, function (e) { z.textContent = e.message; });
+    api("parrainage").then(function (j) { U.amis = j.amis; compteAmis(); z.replaceWith(h("div", { cls: "cpt-part-z" }, partage("Je prépare mes vœux Parcoursup sur CapSup : 343 formations comparées, un bilan d'orientation gratuit et un espace pour suivre ses tâches et écrire ses lettres.", location.origin + "/?p=" + j.code))); }, function (e) { z.textContent = e.message; });
     var F = favs.map(fiche).filter(Boolean).slice(0, 40), lien = location.origin + "/#liste/" + b64({ v: 1, p: U.prenom, f: F.map(function (f) { return [f.id, STATUTS.map(function (x) { return x[0]; }).indexOf(sv(f.id).s)]; }) });
     return h("div", { cls: "cpt-deux" }, h("section", { cls: "cpt-bloc" }, h("h2", null, "Invite tes amis"), h("p", null, "Tu envoies ton lien toi-même : nous ne demandons jamais leurs adresses."), h("div", { cls: "cpt-amis" }, am, aml), z),
       h("section", { cls: "cpt-bloc" }, h("h2", null, "Montre ta liste à un parent ou à un prof"), F.length ? [h("p", null, "La personne voit ton prénom, tes " + F.length + " formations et leur statut. Tes notes restent privées. Le lien montre ta liste telle qu'elle est maintenant."), h("div", { cls: "cpt-part-z" }, partage("Voici les formations que je regarde pour l'an prochain :", lien))] : h("p", null, "Ajoute d'abord des formations à tes favoris.")));
@@ -424,7 +426,7 @@ else document.documentElement.classList.add("cs-icones");
     var p = new URLSearchParams(location.search).get("p");
     if (!p || !/^[a-z0-9]{8}$/.test(p)) return;
     try { sessionStorage.setItem(LS.ami, p); if (!sessionStorage.getItem("cs_utm")) sessionStorage.setItem("cs_utm", "source=parrainage"); } catch (e) {}
-    if (!lire(LS.on)) setTimeout(function () { bulle("Un ami t'invite à préparer tes vœux avec CapSup", "Créer mon compte", "compte"); }, 1500);
+    if (!lire(LS.on)) setTimeout(function () { bulle("Un ami t'invite à préparer tes vœux et tes lettres avec CapSup", "Créer mon compte", "compte"); }, 1500);
   })();
 
   if (!pret) api("moi").then(charger, function (e) { if (!pret) { pret = true; dire(); } }).then(dessiner);
