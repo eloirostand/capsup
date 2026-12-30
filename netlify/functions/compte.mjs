@@ -14,8 +14,14 @@ export const config = {
 const DUREE = 60 * JOUR, COOKIE = "cs_session", ESSAIS = 8, BLOCAGE = 15 * 60e3, MAX_FAVORIS = 200;
 const PREFS = ["dates", "nouveautes"];
 const STATUTS = ["", "voeu", "confirme", "attente", "oui", "non"]; // "" = à étudier
-const ETAPES = ["dossier", "voeux", "lettres", "confirmer", "reponses", "classer"];
-const suiviVide = () => ({ f: {}, t: {} }), veutEmails = c => PREFS.some(k => c.prefs[k] && c.prefs[k].on);
+const ETAPES = ["dossier", "contacts", "voeux", "lettres", "projets", "activites", "droit", "boursier", "bourse", "confirmer", "reponses", "classer"];
+const TACHES = ["fiche", "echange", "voeu", "pieces"]; // par formation ; la lettre et la confirmation ont leur propre état
+const ETATS_LETTRE = ["", "relue", "deposee", "non"]; // "" = à écrire ou brouillon, "non" = non demandée
+const MAX_LETTRES = 60, MAX_TEXTE = 5000, MAX_RAPPELS = 60;
+// f : statut et note, t : étapes du dossier, k : tâches par formation, p : rappels personnels
+const suiviVide = () => ({ f: {}, t: {}, k: {}, p: [] }), complet = v => ({ ...suiviVide(), ...(v || {}) });
+const resume = l => Object.fromEntries(Object.entries(l || {}).map(([i, x]) => [i, { s: x.s, n: x.t.length }]));
+const veutEmails = c => PREFS.some(k => c.prefs[k] && c.prefs[k].on);
 const cookie = (v, sec) => `${COOKIE}=${v}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${sec}`;
 const rep = (corps, status = 200, entetes = {}) =>
   new Response(JSON.stringify(corps), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...entetes } });
@@ -52,14 +58,14 @@ async function session(st, req) {
 }
 
 async function etat(st, c) {
-  const [f, b, v, actif] = await Promise.all([st.list({ prefix: `f/${c.uid}/` }), st.list({ prefix: `b/${c.uid}/` }), st.get("v/" + c.uid, { type: "json" }), emailsActifs(st)]);
+  const [f, b, v, l, actif] = await Promise.all([st.list({ prefix: `f/${c.uid}/` }), st.list({ prefix: `b/${c.uid}/` }), st.get("v/" + c.uid, { type: "json" }), st.get("l/" + c.uid, { type: "json" }), emailsActifs(st)]);
   const bilans = (await Promise.all(b.blobs.map(async x => {
     const d = await st.get(x.key, { type: "json" });
     return d && { id: x.key.split("/").pop(), ...d };
   }))).filter(Boolean).sort((x, y) => String(y.date || y.ajoute).localeCompare(String(x.date || x.ajoute)));
   return {
     compte: { prenom: c.prenom, email: c.email, cree: c.cree, prefs: Object.fromEntries(PREFS.map(k => [k, !!(c.prefs[k] && c.prefs[k].on)])), verifie: !!c.verifie, amis: c.amis || 0, emailsActifs: actif },
-    suivi: v || suiviVide(),
+    suivi: complet(v), lettres: resume(l),
     favoris: f.blobs.map(x => x.key.split("/").pop()), bilans,
   };
 }
@@ -142,7 +148,7 @@ const PRIVEES = {
       await st.set(cle, "1");
     } else {
       await st.delete(cle);
-      await modifier(st, "v/" + c.uid, x => { delete x.f[d.id]; }); // la note part avec le favori
+      await modifier(st, "v/" + c.uid, x => { delete x.f[d.id]; if (x.k) delete x.k[d.id]; }); // la note et les tâches partent avec le favori, pas la lettre
     }
     return rep({ ok: true });
   },
@@ -174,11 +180,58 @@ const PRIVEES = {
       if (d.statut || note) x.f[d.id] = { s: d.statut, n: note }; else delete x.f[d.id];
       if (Object.keys(x.f).length > MAX_FAVORIS) throw new Refus("Tu as atteint 200 formations suivies.");
     }, suiviVide);
-    return rep({ ok: true, suivi: v });
+    return rep({ ok: true, suivi: complet(v) });
   },
   async etape(st, { c }, d) {
     if (!ETAPES.includes(d.k)) throw new Refus("Étape inconnue.");
-    return rep({ ok: true, suivi: await modifier(st, "v/" + c.uid, x => { if (d.on) x.t[d.k] = 1; else delete x.t[d.k]; }, suiviVide) });
+    return rep({ ok: true, suivi: complet(await modifier(st, "v/" + c.uid, x => { if (d.on) x.t[d.k] = 1; else delete x.t[d.k]; }, suiviVide)) });
+  },
+  // Tâche cochée pour une formation
+  async tache(st, { c }, d) {
+    if (!idOk(d.id) || !TACHES.includes(d.k)) throw new Refus("Tâche inconnue.");
+    const v = await modifier(st, "v/" + c.uid, x => {
+      const k = x.k = x.k || {}, l = Object.hasOwn(k, d.id) ? k[d.id] : {};
+      if (d.on) l[d.k] = 1; else delete l[d.k];
+      if (Object.keys(l).length) k[d.id] = l; else delete k[d.id];
+      if (Object.keys(k).length > MAX_FAVORIS) throw new Refus("Tu as atteint 200 formations suivies.");
+    }, suiviVide);
+    return rep({ ok: true, suivi: complet(v) });
+  },
+  // Rappel personnel : ajout (sans id), modification ou suppression
+  async rappel(st, { c }, d) {
+    const titre = String(d.titre || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 120), neuf = aleatoire(6);
+    const date = /^20\d\d-\d\d-\d\d$/.test(String(d.date || "")) && !isNaN(new Date(d.date)) ? d.date : "";
+    if (!d.suppr && !titre) throw new Refus("Écris ce que tu dois faire.");
+    const v = await modifier(st, "v/" + c.uid, x => {
+      const p = x.p = x.p || [];
+      if (d.suppr) { x.p = p.filter(r => r.id !== d.id); return; }
+      const n = { t: titre, d: date, f: idOk(d.formation) ? d.formation : "", ok: d.fait ? 1 : 0 }, e = d.id && p.find(r => r.id === d.id);
+      if (d.id && !e) throw new Refus("Ce rappel n'existe plus.");
+      if (e) return Object.assign(e, n);
+      if (p.length >= MAX_RAPPELS) throw new Refus("Tu as atteint 60 rappels. Supprimes-en un pour continuer.");
+      p.push({ id: neuf, ...n });
+    }, suiviVide);
+    return rep({ ok: true, suivi: complet(v) });
+  },
+  // Lettres et textes de l'élève. Seul l'élève y accède : ils ne servent à rien d'autre.
+  async lettres(st, { c }) {
+    return rep({ ok: true, lettres: (await st.get("l/" + c.uid, { type: "json" })) || {} });
+  },
+  async lettre(st, { c }, d) {
+    if (!idOk(d.id) || !ETATS_LETTRE.includes(d.statut)) throw new Refus("Lettre inconnue.");
+    const t = String(d.texte || "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f]/g, "");
+    if (t.length > MAX_TEXTE) throw new Refus("Ton texte dépasse 5 000 caractères.");
+    let conflit = null, m = 0;
+    const l = await modifier(st, "l/" + c.uid, x => {
+      const a = Object.hasOwn(x, d.id) ? x[d.id] : null; conflit = null;
+      // Texte modifié entre-temps sur un autre appareil : on n'écrase rien sans l'accord de l'élève
+      if (a && a.t !== t && a.m !== d.m && !d.force) { conflit = a; return; }
+      if (!t.trim() && !d.statut) { delete x[d.id]; m = 0; return; }
+      m = Math.max(Date.now(), a ? a.m + 1 : 0); x[d.id] = { t, s: d.statut, m };
+      if (Object.keys(x).length > MAX_LETTRES) throw new Refus("Tu as atteint 60 textes. Supprimes-en un pour continuer.");
+    }, () => ({}));
+    if (conflit) return rep({ ok: false, erreur: "Ce texte a été modifié sur un autre appareil.", conflit }, 409);
+    return rep({ ok: true, m, lettres: resume(l) });
   },
   async parrainage(st, { c, cle }) {
     let code = c.parrain;
@@ -209,6 +262,7 @@ const PRIVEES = {
       await Promise.all(blobs.map(b => st.delete(b.key)));
     }
     await st.delete("v/" + c.uid);
+    await st.delete("l/" + c.uid);
     if (c.parrain) await st.delete("p/" + c.parrain);
     if (c.lien) await st.delete("m/" + sha(c.lien));
     await st.delete("q/a-conf-" + c.uid);
