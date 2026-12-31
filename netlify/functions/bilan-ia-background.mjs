@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
 import { connectLambda, rattacherBilan, noterCout } from "../lib/comptes.mjs";
 import { adresseRefusee } from "./verifier-email.mjs";
+import { esc, FM, IMG, TBL, PLEIN, boutonMail, titreMail, carte, hero, enveloppe } from "../lib/gabarit.mjs";
 
 const MODELE = "claude-sonnet-5-5";       // rédaction du bilan
 const MODELE_TRI = "claude-haiku-5-5";     // étape 1 (présélection), moins chère
@@ -551,7 +552,6 @@ function controler(bilan, fiches, profil, ctx, pistes = { ids: [], index: "" }) 
 }
 
 // ---------- Email ----------
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 // Lien vers la page du bilan sur le site : le contenu du bilan est compressé dans l'adresse (#bilan/…),
 // il n'est stocké ailleurs que si l'élève était connecté à son compte (voir la fin du handler).
 function lienBilan(base, prenom, bilan) {
@@ -572,17 +572,12 @@ function lienBilan(base, prenom, bilan) {
 // Même univers que les autres emails CapSup : bloc bleu, chemin vers le drapeau, cartes blanches, tuiles pastel.
 // L'email montre un aperçu (3 formations, équilibre de la liste) et renvoie vers le bilan ; il ne reprend ni la synthèse
 // ni les résultats scolaires. Mise en page en tableaux : lisible aussi quand les images sont bloquées.
-const FM = "font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;", IMG = "https://capsup.org/assets/email/";
 const AMB = {
   a: { un: "Ambitieuse", n: ["ambitieuse", "ambitieuses"], vif: "#7c4dff", texte: "#5b21b6", fond: "#efeafd" },
   c: { un: "Cohérente", n: ["cohérente", "cohérentes"], vif: "#3b52d9", texte: "#2a3bb0", fond: "#e8ecff" },
   s: { un: "De sécurité", n: ["de sécurité", "de sécurité"], vif: "#f0a02c", texte: "#8a4a05", fond: "#fff3df" },
 };
 const cleAmb = v => { const t = String(v.ambition || "").toLowerCase(); return t.startsWith("amb") ? "a" : t.startsWith("s") ? "s" : "c"; };
-const TBL = '<table role="presentation" cellpadding="0" cellspacing="0"';
-const VIDE = '<tr><td style="height:16px;line-height:16px;font-size:0">&nbsp;</td></tr>';
-const boutonMail = (url, t, fond, coul) => `${TBL} align="center"><tr><td bgcolor="${fond}" style="background:${fond};border-radius:999px"><a href="${esc(url)}" style="display:inline-block;padding:15px 32px;border-radius:999px;${FM}font-size:16px;font-weight:bold;color:${coul};text-decoration:none">${t}</a></td></tr></table>`;
-const titreMail = (t, s) => `<div style="${FM}font-size:22px;line-height:1.25;font-weight:bold;color:#1e232a">${t}</div>${s ? `<div style="${FM}font-size:15px;line-height:1.5;color:#4a5160;padding-top:6px">${s}</div>` : ""}`;
 
 // Les 3 premières formations du bilan, posées sur un chemin, puis l'équilibre de la liste
 function blocFormations(voies, parId, lien) {
@@ -596,11 +591,9 @@ function blocFormations(voies, parId, lien) {
   const parts = ["a", "c", "s"].map(k => [AMB[k], voies.filter(v => cleAmb(v) === k).length]).filter(x => x[1]);
   const barre = parts.map(([a, n], i) => `<td width="${Math.round(n / voies.length * 100)}%" bgcolor="${a.vif}" style="height:12px;line-height:12px;font-size:0;background:${a.vif};border-radius:${i ? 0 : 6}px ${i === parts.length - 1 ? "6px 6px" : "0 0"} ${i ? 0 : 6}px">&nbsp;</td>`).join('<td width="4" style="width:4px;font-size:0">&nbsp;</td>');
   const legende = parts.map(([a, n]) => `<span style="display:inline-block;padding:0 14px 4px 0;white-space:nowrap"><span style="color:${a.vif};font-size:15px">&#9679;</span> <strong style="color:#1e232a">${n}</strong> ${a.n[n > 1 ? 1 : 0]}</span>`).join(" ");
-  return `<tr><td class="c" style="background:#ffffff;border:1px solid #ece6da;border-radius:30px;padding:32px 34px">
-${titreMail(voies.length > 1 ? "Tes premières pistes" : "Ta première piste", `Dans ton bilan, tu sauras pourquoi ${voies.length > 1 ? "elles te correspondent" : "elle te correspond"} et à quoi faire&nbsp;attention.`)}
+  return carte(`${titreMail(voies.length > 1 ? "Tes premières pistes" : "Ta première piste", `Dans ton bilan, tu sauras pourquoi ${voies.length > 1 ? "elles te correspondent" : "elle te correspond"} et à quoi faire&nbsp;attention.`)}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:24px 0 0">${lignes}</table>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:26px 0 0"><tr><td style="background:#f8f5ee;border-radius:20px;padding:18px 20px"><div style="${FM}font-size:14px;font-weight:bold;color:#1e232a;padding-bottom:12px">L'équilibre de ta liste</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${barre}</tr></table><div style="${FM}font-size:13px;line-height:1.5;color:#4a5160;padding-top:12px">${legende}</div></td></tr></table>
-</td></tr>`;
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:26px 0 0"><tr><td style="background:#f8f5ee;border-radius:20px;padding:18px 20px"><div style="${FM}font-size:14px;font-weight:bold;color:#1e232a;padding-bottom:12px">L'équilibre de ta liste</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${barre}</tr></table><div style="${FM}font-size:13px;line-height:1.5;color:#4a5160;padding-top:12px">${legende}</div></td></tr></table>`);
 }
 
 // Bloc « compte ». Le bouton ouvre le bilan avec ?garder=1 : le site propose alors de créer le compte et y range le bilan.
@@ -612,29 +605,24 @@ function blocCompte(lien, aCompte) {
     ["event", "Tes dates Parcoursup", "Un compte à rebours, et des rappels si tu les actives.", "#fff3df"]];
   const tuile = ([i, t, d, fond]) => `<!--[if mso]><td width="250" valign="top"><![endif]--><div class="t" style="display:inline-block;width:100%;max-width:248px;vertical-align:top"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${fond};border-radius:22px"><tr><td class="h" valign="top" style="padding:18px;height:142px;${FM}text-align:left"><img src="${IMG}${i}.png" width="40" height="40" alt="" class="i" style="display:block;border:0;border-radius:13px;margin-bottom:12px"><div class="x"><div style="font-size:16px;line-height:1.3;font-weight:bold;color:#1e232a">${t}</div><div style="font-size:14px;line-height:1.45;color:#4a5160;padding-top:4px">${d}</div></div></td></tr></table></td></tr></table></div><!--[if mso]></td><![endif]-->`;
   const url = aCompte ? "https://capsup.org/#compte" : lien.replace("/#bilan/", "/?garder=1#bilan/");
-  return `<tr><td class="c" align="center" style="background:#ffffff;border:1px solid #ece6da;border-radius:30px;padding:32px 26px 30px">
-${aCompte ? titreMail("Et maintenant, prépare&nbsp;tes&nbsp;vœux", "Tout se passe dans ton espace CapSup.") : titreMail("Garde ton bilan, et&nbsp;passe&nbsp;à&nbsp;la&nbsp;suite", "Avec un compte gratuit, tu prépares Parcoursup au même endroit.")}
+  return carte(`${aCompte ? titreMail("Et maintenant, prépare&nbsp;tes&nbsp;vœux", "Tout se passe dans ton espace CapSup.") : titreMail("Garde ton bilan, et&nbsp;passe&nbsp;à&nbsp;la&nbsp;suite", "Avec un compte gratuit, tu prépares Parcoursup au même endroit.")}
 <div style="font-size:0;padding:16px 0 18px"><!--[if mso]><table role="presentation"><tr><![endif]-->${T.slice(0, 2).map(tuile).join("")}<!--[if mso]></tr><tr><![endif]-->${T.slice(2).map(tuile).join("")}<!--[if mso]></tr></table><![endif]--></div>
-${boutonMail(url, aCompte ? "Ouvrir mon espace" : "Garder mon bilan", "#3b52d9", "#ffffff")}
-</td></tr>`;
+${boutonMail(url, aCompte ? "Ouvrir mon espace" : "Garder mon bilan", "#3b52d9", "#ffffff")}`, ' align="center"', "32px 26px 30px");
 }
 
 function emailHtml(prenom, bilan, fiches, lien, excuse = false, aCompte = false) {
   const parId = Object.fromEntries(fiches.map(f => [f.id, f]));
   const voies = (bilan.voies || []).filter(v => parId[v.id]).sort((x, y) => (Number(x.rang) || 99) - (Number(y.rang) || 99));
   const nom = String(prenom || "").trim();
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>Ton bilan d'orientation CapSup</title><style>@media (max-width:520px){.t{max-width:100%!important}.h{height:auto!important;padding:14px 16px!important}.i{float:left;margin:0 14px 0 0!important}.x{overflow:hidden}.c{padding-left:20px!important;padding-right:20px!important}.g{font-size:36px!important}}</style></head><body style="margin:0;padding:0;background:#f8f5ee"><div style="display:none;max-height:0;overflow:hidden;font-size:1px;color:#f8f5ee">Tes pistes, l'équilibre de ta liste et la suite pour Parcoursup.</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8f5ee"><tr><td align="center" style="padding:24px 10px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
-<tr><td bgcolor="#3b52d9" style="background-color:#3b52d9;background-image:linear-gradient(170deg,#2a3bb0 0%,#3b52d9 55%,#4f46e5 100%);border-radius:30px;overflow:hidden"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-<tr><td class="c" style="padding:28px 34px 0">${TBL}><tr><td valign="middle" style="padding-right:10px"><img src="https://capsup.org/logo-capsup-1109.png" width="38" height="38" alt="" style="display:block;border:0;border-radius:50%"></td><td valign="middle" style="${FM}font-size:21px;font-weight:bold;color:#ffffff">CapSup</td></tr></table></td></tr>
-<tr><td class="c" style="padding:34px 34px 0"><div class="g" style="${FM}font-size:46px;line-height:1.08;font-weight:bold;letter-spacing:-1px;color:#ffffff">${nom ? `<span style="color:#ffc46b">${esc(nom)},</span><br>ton` : "Ton"} bilan est prêt.</div>
-<div style="${FM}font-size:16px;line-height:1.55;color:#e3e7ff;padding:16px 0 26px">${excuse ? "Nous sommes désolés pour le délai : un problème technique de notre côté a retardé l'envoi. " : ""}Nous avons étudié tes réponses et choisi ${voies.length > 1 ? `${voies.length}&nbsp;formations` : "une formation"} pour ton&nbsp;profil.</div>
-${boutonMail(lien, "Lire mon bilan", "#ffffff", "#2a3bb0").replace(' align="center"', "")}</td></tr>
-<tr><td style="padding:14px 0 18px"><img src="${IMG}chemin.png" width="560" alt="" style="display:block;border:0;width:100%;max-width:560px;height:auto"></td></tr></table></td></tr>
-${VIDE}
-${voies.length ? blocFormations(voies, parId, lien) + VIDE : ""}
-${blocCompte(lien, aCompte)}
-<tr><td align="center" style="padding:22px 14px 6px;${FM}font-size:12px;line-height:1.65;color:#6a7080">Le lien vers ton bilan est personnel : garde cet email pour le retrouver.<br>Une question ? Réponds simplement à cet email.<br>CapSup &middot; Ton nouveau conseiller d'orientation &middot; <a href="https://capsup.org/" style="color:#6a7080">capsup.org</a></td></tr></table></td></tr></table></body></html>`;
+  return enveloppe({
+    tete: "<title>Ton bilan d'orientation CapSup</title><style>@media (max-width:520px){.t{max-width:100%!important}.h{height:auto!important;padding:14px 16px!important}.i{float:left;margin:0 14px 0 0!important}.x{overflow:hidden}.c{padding-left:20px!important;padding-right:20px!important}.g{font-size:36px!important}}</style>",
+    apercu: "Tes pistes, l'équilibre de ta liste et la suite pour Parcoursup.",
+    lignes: [
+      hero({ jaune: nom ? esc(nom) + "," : "", titre: `${nom ? "ton" : "Ton"} bilan est prêt.`, url: lien, bouton: "Lire mon bilan",
+        texte: `${excuse ? "Nous sommes désolés pour le délai : un problème technique de notre côté a retardé l'envoi. " : ""}Nous avons étudié tes réponses et choisi ${voies.length > 1 ? `${voies.length}&nbsp;formations` : "une formation"} pour ton&nbsp;profil.` }),
+      voies.length ? blocFormations(voies, parId, lien) : "", blocCompte(lien, aCompte)],
+    pied: "Le lien vers ton bilan est personnel : garde cet email pour le retrouver.<br>Une question ? Réponds simplement à cet email.",
+  });
 }
 
 // ---------- Point d'entrée ----------

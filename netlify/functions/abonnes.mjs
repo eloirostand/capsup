@@ -3,7 +3,7 @@
 // Seules les personnes ayant coché la case ET confirmé leur adresse sont concernées.
 import { timingSafeEqual } from "node:crypto";
 import { sha, couts } from "../lib/comptes.mjs";
-import { magasin, abonnes, emailsActifs, gabarit, paragraphes } from "../lib/emails.mjs";
+import { magasin, abonnes, emailsActifs, mailNouveautes } from "../lib/emails.mjs";
 
 const NOMS = { dates: "Dates clés Parcoursup", nouveautes: "Nouveautés CapSup" };
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -12,7 +12,7 @@ const ecrire = (s = "", t = "") => `<h2>Écrire aux abonnés « Nouveautés »</
 <label>Texte (sans « Salut », ajouté tout seul)<textarea name="texte" rows="8" maxlength="4000" required>${esc(t)}</textarea></label><button name="a" value="apercu">Voir l'aperçu</button></form>`;
 const page = (corps, status = 200) => new Response(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Emails CapSup</title>
 <style>body{font-family:system-ui,sans-serif;background:#f8f5ee;max-width:600px;margin:40px auto;padding:0 16px;color:#1e232a}label{display:block;margin:14px 0 4px;font-weight:600}input,select,textarea{display:block;margin-top:4px;width:100%;padding:10px;border:1px solid #c9d4f6;border-radius:8px;font:16px system-ui;box-sizing:border-box}
-button{margin-top:18px;background:#3b52d9;color:#fff;border:0;border-radius:10px;padding:12px 20px;font-size:16px;cursor:pointer}.m{background:#fff;border:1px solid #c9d4f6;border-radius:10px;padding:12px;margin-bottom:16px}iframe{width:100%;height:560px;border:1px solid #c9d4f6;border-radius:10px;background:#fff}h2{margin-top:36px}</style></head><body><h1>Emails CapSup</h1>${corps}</body></html>`,
+button{margin-top:18px;background:#3b52d9;color:#fff;border:0;border-radius:10px;padding:12px 20px;font-size:16px;cursor:pointer}.m{background:#fff;border:1px solid #c9d4f6;border-radius:10px;padding:12px;margin-bottom:16px}iframe{width:100%;height:720px;border:1px solid #c9d4f6;border-radius:10px;background:#fff}h2{margin-top:36px}</style></head><body><h1>Emails CapSup</h1>${corps}</body></html>`,
   { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
 const accueil = msg => (msg ? `<div class="m">${msg}</div>` : "") + ecrire() + `<h2>Voir qui est abonné</h2><form method="post">${phrase}<label>Liste<select name="liste">${Object.entries(NOMS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label><button name="a" value="csv">Télécharger la liste (CSV)</button></form><h2>Coût des bilans</h2><form method="post">${phrase}<button name="a" value="couts">Voir le coût</button></form>`;
 
@@ -34,7 +34,7 @@ export default async (req) => {
       const r = await st.setJSON("n/nv-" + sha(sujet + "\n" + texte).slice(0, 16), { sujet, texte, cree: new Date().toISOString() }, { onlyIfNew: true });
       return page(accueil(r.modified ? `Email programmé pour ${l.length} abonné${l.length > 1 ? "s" : ""}. Les envois partent entre 9 h et 21 h, par petits groupes.` : "Cet email a déjà été programmé : rien n'est envoyé deux fois."));
     }
-    const html = gabarit({ sur: "Nouveautés CapSup", titre: sujet, corps: paragraphes("Salut Léa,") + paragraphes(texte), pied: "Lien de désabonnement ajouté ici." });
+    const html = mailNouveautes("Léa", sujet, texte, "https://capsup.org/", "Lien de désabonnement ajouté ici.");
     return page(`<div class="m">${l.length} abonné${l.length > 1 ? "s" : ""} recevr${l.length > 1 ? "ont" : "a"} cet email.${await emailsActifs(st) ? "" : " <strong>Attention :</strong> le script Google n'est pas actif, l'email attendra qu'il le soit."}</div>
 <iframe title="Aperçu" sandbox srcdoc="${esc(html)}"></iframe><form method="post"><input type="hidden" name="sujet" value="${esc(sujet)}"><input type="hidden" name="texte" value="${esc(texte)}">${phrase}<button name="a" value="envoyer">Envoyer à ${l.length} abonné${l.length > 1 ? "s" : ""}</button></form><h2>Modifier</h2>${ecrire(sujet, texte)}`);
   }

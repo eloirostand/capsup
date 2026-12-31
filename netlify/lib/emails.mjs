@@ -4,26 +4,28 @@
 //   q/<id>  message en attente { c, uid, k, essais }      m/<sha jeton>  lien de confirmation / désabonnement { c, uid }
 //   n/<id>  email « nouveautés » écrit par Eloi            camp/<id>      campagne déjà mise en file
 import { magasin, sha, aleatoire, modifier, JOUR } from "./comptes.mjs";
+import { esc, FM, TBL, PLEIN, titreMail, carte, hero, enveloppe } from "./gabarit.mjs";
 
 const SITE = "https://capsup.org";
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // Calendrier officiel Parcoursup 2027 (parcoursup.gouv.fr, octobre 2026), le même que la page calendrier-parcoursup.
-// du : jour d'envoi ; au : dernier jour où l'email a encore un sens.
+// du : jour d'envoi ; au : dernier jour où l'email a encore un sens ; n : étape de FRISE mise en avant.
 const DATES = [
-  { id: "ps27-ouverture", du: "2027-01-17", au: "2027-01-24", sujet: "Parcoursup ouvre le 18 janvier", titre: "Tu peux bientôt formuler tes vœux",
+  { id: "ps27-ouverture", n: 0, du: "2027-01-17", au: "2027-01-24", sujet: "Parcoursup ouvre le 18 janvier", titre: "Parcoursup ouvre : prépare tes vœux.",
     texte: "Les inscriptions Parcoursup ouvrent le lundi 18 janvier 2027. Tu as jusqu'au jeudi 11 mars pour formuler jusqu'à 10 vœux, plus 10 en apprentissage.", faire: ["Crée ton dossier sur parcoursup.gouv.fr", "Passe tes favoris en « Vœu prévu » : ton espace CapSup affiche alors les tâches de chaque vœu", "Commence tes lettres de motivation dans l'onglet Parcoursup de ton espace"] },
-  { id: "ps27-voeux-7j", du: "2027-03-04", au: "2027-03-09", sujet: "Plus qu'une semaine pour formuler tes vœux", titre: "Dernier jour : jeudi 11 mars",
+  { id: "ps27-voeux-7j", n: 1, du: "2027-03-04", au: "2027-03-09", sujet: "Plus qu'une semaine pour formuler tes vœux", titre: "Dernier jour pour formuler tes vœux.",
     texte: "Après le jeudi 11 mars 2027, tu ne pourras plus ajouter de vœu en formation sous statut étudiant.", faire: ["Vérifie que tous tes vœux sont bien enregistrés sur Parcoursup", "Regarde l'équilibre de ta liste entre formations très sélectives et plus accessibles", "Avance tes lettres de motivation : ton espace CapSup garde tes brouillons"] },
-  { id: "ps27-voeux-veille", du: "2027-03-10", au: "2027-03-11", sujet: "Demain, fin des vœux Parcoursup", titre: "Tes vœux se terminent jeudi 11 mars",
+  { id: "ps27-voeux-veille", n: 1, du: "2027-03-10", au: "2027-03-11", sujet: "Demain, fin des vœux Parcoursup", titre: "Dernier jour pour formuler tes vœux.",
     texte: "Jeudi 11 mars 2027 est le dernier jour pour formuler tes vœux sur Parcoursup.", faire: ["Connecte-toi sur parcoursup.gouv.fr et relis ta liste"] },
-  { id: "ps27-confirmation", du: "2027-03-25", au: "2027-03-31", sujet: "Confirme tes vœux avant le 1er avril", titre: "Un vœu non confirmé n'est pas examiné",
+  { id: "ps27-confirmation", n: 2, du: "2027-03-25", au: "2027-03-31", sujet: "Confirme tes vœux avant le 1er avril", titre: "Un vœu non confirmé n'est pas examiné.",
     texte: "Tu as jusqu'au jeudi 1er avril 2027 pour compléter ton dossier et confirmer chacun de tes vœux.", faire: ["Relis tes lettres dans ton espace CapSup, puis copie-les dans ton dossier Parcoursup", "Vérifie les pièces demandées pour chaque vœu", "Confirme chaque vœu, un par un, sur Parcoursup"] },
-  { id: "ps27-admission", du: "2027-05-30", au: "2027-06-03", sujet: "Les réponses Parcoursup arrivent le 1er juin", titre: "La phase d'admission commence mardi 1er juin",
+  { id: "ps27-admission", n: 3, du: "2027-05-30", au: "2027-06-03", sujet: "Les réponses Parcoursup arrivent le 1er juin", titre: "Les premières réponses arrivent.",
     texte: "Tu vas recevoir les réponses des formations à partir du mardi 1er juin 2027. Chaque proposition a un délai de réponse : vérifie-le sur Parcoursup.", faire: ["Note les réponses reçues dans ton compte CapSup", "Du 4 au 7 juin, classe tes vœux en attente sur Parcoursup"] },
-  { id: "ps27-complementaire", du: "2027-06-09", au: "2027-06-14", sujet: "La phase complémentaire ouvre le 10 juin", titre: "Encore des places à partir du 10 juin",
+  { id: "ps27-complementaire", n: 4, du: "2027-06-09", au: "2027-06-14", sujet: "La phase complémentaire ouvre le 10 juin", titre: "Il reste des places.",
     texte: "Si tu n'as pas de proposition qui te convient, la phase complémentaire permet jusqu'à 10 nouveaux vœux dans les formations qui ont encore des places. Elle se termine le 9 septembre 2027.", faire: ["Repère les formations avec des places sur Parcoursup"] },
 ];
+// Les cinq repères de l'année, montrés sur une ligne en bas des rappels
+const FRISE = [["18 janvier", "18", "janv.", "Début des vœux"], ["11 mars", "11", "mars", "Fin des vœux"], ["1er avril", "1er", "avril", "Dossier complet"], ["1er juin", "1er", "juin", "Réponses"], ["10 juin", "10", "juin", "Autres places"]];
 const aujourdhui = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
 const heure = () => +new Date().toLocaleTimeString("en-GB", { timeZone: "Europe/Paris", hour: "2-digit" }).slice(0, 2);
 
@@ -39,30 +41,36 @@ export async function demanderConfirmation(st, cle, c) {
   await st.setJSON("q/a-conf-" + c.uid, { c: cle, uid: c.uid, k: "confirmation", essais: 0 });
 }
 
-const btn = (url, t) => `<table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:22px auto 6px"><tr><td style="background:#2B55E8;border-radius:12px"><a href="${esc(url)}" style="display:inline-block;padding:14px 28px;font-family:Arial,sans-serif;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none">${esc(t)}</a></td></tr></table>`;
-const P = 'style="font-family:Arial,sans-serif;font-size:15px;line-height:1.55;color:#3d4452;margin:0 0 12px"';
-export function gabarit({ sur, titre, corps, pied }) {
-  return `<!doctype html><html><body style="margin:0;padding:0;background:#f8f5ee"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8f5ee"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
-<tr><td style="padding:0 4px 18px"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td valign="middle" style="padding-right:12px"><img src="${SITE}/logo-capsup-1109.png" width="44" height="44" alt="CapSup" style="display:block;border:0;width:44px;height:44px;border-radius:50%"></td><td valign="middle" style="font-family:Arial,sans-serif;font-size:28px;font-weight:bold;color:#141B33">CapSup</td></tr></table></td></tr>
-<tr><td style="background:#ffffff;border:1.5px solid #c9d4f6;border-radius:20px;padding:28px 24px"><div style="font-family:Arial,sans-serif;font-size:13px;font-weight:bold;color:#2B55E8">${esc(sur)}</div><div style="font-family:Arial,sans-serif;font-size:24px;line-height:1.25;font-weight:bold;color:#1e232a;padding:6px 0 14px">${esc(titre)}</div>${corps}</td></tr>
-<tr><td style="padding:18px 8px;font-family:Arial,sans-serif;font-size:12px;line-height:1.6;color:#717680;text-align:center">${pied}<br>CapSup &middot; capsup.org &middot; contact@capsup.org</td></tr></table></td></tr></table></body></html>`;
-}
-export const paragraphes = t => String(t || "").trim().split(/\n\s*\n/).map(p => `<p ${P}>${esc(p).replace(/\n/g, "<br>")}</p>`).join("");
+// ---------- Mise en forme (le script Google retire les balises pour la version texte : pas de bloc <style> ici) ----------
+const PIED_CONTACT = "Une question ? Écris à contact@capsup.org.";
+const paragraphes = t => String(t || "").trim().split(/\n\s*\n/).map((p, i, l) => `<p style="${FM}font-size:16px;line-height:1.6;color:#3d4452;margin:0 0 ${i < l.length - 1 ? 14 : 0}px">${esc(p).replace(/\n/g, "<br>")}</p>`).join("");
+const etapes = (l, puce) => `${PLEIN} style="margin:18px 0 0">${l.map((f, i) => `<tr><td width="36" valign="top" style="width:36px;padding:0 0 ${i < l.length - 1 ? 16 : 0}px">${TBL}><tr><td align="center" valign="middle" width="36" height="36" bgcolor="#e8ecff" style="width:36px;height:36px;background:#e8ecff;border-radius:18px;${FM}font-size:16px;font-weight:bold;color:#3b52d9">${puce || i + 1}</td></tr></table></td><td valign="top" style="padding:6px 0 ${i < l.length - 1 ? 16 : 0}px 14px;${FM}font-size:16px;line-height:1.5;color:#1e232a">${esc(f)}</td></tr>`).join("")}</table>`;
+const frise = n => `${PLEIN} style="margin:18px 0 0;table-layout:fixed"><tr>${FRISE.map(([, j, m, t], i) => { const ici = i === n, avant = i < n; return `<td width="20%" align="center" valign="top" style="padding:0 2px">${PLEIN}><tr><td align="center" bgcolor="${ici ? "#3b52d9" : "#f8f5ee"}" style="background:${ici ? "#3b52d9" : "#f8f5ee"};border-radius:16px;padding:12px 2px 11px;${FM}color:${ici ? "#ffffff" : avant ? "#6a7080" : "#1e232a"}"><div style="font-size:20px;line-height:1.1;font-weight:bold${ici ? ";color:#ffc46b" : ""}">${j}</div><div style="font-size:12px;line-height:1.4;font-weight:bold">${m}</div></td></tr></table><div style="${FM}font-size:11px;line-height:1.3;color:${ici ? "#2a3bb0;font-weight:bold" : "#6a7080"};padding-top:7px">${t}</div></td>`; }).join("")}</tr></table>`;
+const page = (h, cartes, apercu, pied) => enveloppe({ apercu: esc(apercu), lignes: [hero({ marge: 28, taille: 40, ...h }), ...cartes.map(c => carte(c, "", "30px 24px"))], pied: pied + "<br>" + PIED_CONTACT });
+
+export const mailConfirmation = (prenom, prefs, url) => page(
+  { jaune: esc(prenom) + ",", titre: "une dernière étape.", texte: "Tu as demandé à recevoir des emails de CapSup. Confirme que cette adresse est bien la tienne pour les activer.", url, bouton: "Confirmer mon adresse" },
+  [titreMail("Ce que tu as choisi") + etapes([prefs.dates && prefs.dates.on ? "Dates clés Parcoursup : un rappel avant chaque échéance, de janvier à juin." : "", prefs.nouveautes && prefs.nouveautes.on ? "Nouveautés CapSup : les nouvelles fonctions du site." : ""].filter(Boolean), "&#10003;")
+    + `<div style="${FM}font-size:14px;line-height:1.5;color:#4a5160;padding-top:18px">Tu pourras changer d'avis quand tu veux, dans ton compte ou en bas de chaque email.</div>`],
+  "Confirme ton adresse pour activer tes emails.", "Tu n'es pas à l'origine de cette demande ? Ignore cet email : tu ne recevras rien d'autre.");
+export const mailDate = (prenom, d, url, pied) => page(
+  { jaune: FRISE[d.n][0], titre: esc(d.titre), texte: `Salut ${esc(prenom)}, ${esc(d.texte.charAt(0).toLowerCase() + d.texte.slice(1))}`, url, bouton: "Ouvrir mon espace" },
+  [titreMail("À faire maintenant") + etapes(d.faire), titreMail("Ton année Parcoursup") + frise(d.n)], d.texte, pied);
+export const mailNouveautes = (prenom, sujet, texte, url, pied) => page(
+  { titre: esc(sujet), taille: 34, texte: `Salut ${esc(prenom)}, il y a du nouveau sur CapSup.`, url, bouton: "Voir sur CapSup" },
+  [paragraphes(texte)], String(texte).slice(0, 110), pied);
 const lienPage = (j, l) => `${SITE}/api/emails?j=${j}&l=${l}`;
-const pied = (j, l, nom) => `Tu reçois cet email car tu as activé « ${nom} » dans ton compte.<br><a href="${lienPage(j, l)}" style="color:#717680">Ne plus recevoir ces emails</a>`;
+const pied = (j, l, nom) => `Tu reçois cet email car tu as activé « ${nom} » dans ton compte.<br><a href="${lienPage(j, l)}" style="color:#6a7080">Ne plus recevoir ces emails</a>`;
 
 // Prépare le message d'une entrée de la file, ou null s'il ne doit plus partir.
 async function preparer(st, e) {
   const c = await st.get(e.c, { type: "json" });
   if (!c || c.uid !== e.uid) return null;
-  const salut = `<p ${P}>Salut ${esc(c.prenom)},</p>`;
   if (e.k === "confirmation") {
     if (c.verifie || (c.confs || 0) >= 3 || !Object.values(c.prefs || {}).some(p => p && p.on)) return null; // 3 demandes au plus par compte
     await modifier(st, e.c, x => { x.confs = (x.confs || 0) + 1; });
     const j = await jetonEmail(st, e.c, c);
-    return { to: c.email, sujet: "Confirme ton adresse pour recevoir les rappels CapSup", html: gabarit({ sur: "Ton compte CapSup", titre: "Une dernière étape", corps: salut
-      + `<p ${P}>Tu as demandé à recevoir des emails de CapSup. Confirme que cette adresse est bien la tienne pour les activer.</p>` + btn(lienPage(j, "ok"), "Confirmer mon adresse"),
-      pied: "Tu n'es pas à l'origine de cette demande ? Ignore cet email : tu ne recevras rien d'autre." }) };
+    return { to: c.email, sujet: "Confirme ton adresse pour recevoir les rappels CapSup", html: mailConfirmation(c.prenom, c.prefs || {}, lienPage(j, "ok")) };
   }
   const liste = e.k.startsWith("ps27-") ? "dates" : "nouveautes";
   if (!c.verifie || !(c.prefs[liste] && c.prefs[liste].on) || (c.envois || {})[e.k]) return null;
@@ -71,13 +79,11 @@ async function preparer(st, e) {
   if (liste === "dates") {
     const d = DATES.find(x => x.id === e.k);
     if (!d || aujourdhui() > d.au) return null;
-    m = { to: c.email, sujet: d.sujet, html: gabarit({ sur: "Dates clés Parcoursup 2027", titre: d.titre, corps: salut + `<p ${P}>${esc(d.texte)}</p>`
-      + `<table role="presentation" cellpadding="0" cellspacing="0">${d.faire.map(f => `<tr><td width="26" valign="top" style="padding:4px 0;font-family:Arial,sans-serif;font-size:16px;color:#2B55E8">&#10003;</td><td style="padding:4px 0;font-family:Arial,sans-serif;font-size:15px;line-height:1.45;color:#1e232a">${esc(f)}</td></tr>`).join("")}</table>`
-      + btn(SITE + "/?utm_source=email&utm_campaign=" + d.id + "#compte", "Ouvrir mon espace"), pied: pied(j, "dates", "Dates clés Parcoursup") + "<br>Dates : calendrier officiel Parcoursup 2027, à vérifier sur parcoursup.gouv.fr." }) };
+    m = { to: c.email, sujet: d.sujet, html: mailDate(c.prenom, d, SITE + "/?utm_source=email&utm_campaign=" + d.id + "#compte", pied(j, "dates", "Dates clés Parcoursup") + "<br>Dates : calendrier officiel Parcoursup 2027, à vérifier sur parcoursup.gouv.fr.") };
   } else {
     const n = await st.get("n/" + e.k, { type: "json" });
     if (!n) return null;
-    m = { to: c.email, sujet: n.sujet, html: gabarit({ sur: "Nouveautés CapSup", titre: n.sujet, corps: salut + paragraphes(n.texte) + btn(SITE + "/?utm_source=email&utm_campaign=nouveautes", "Voir sur CapSup"), pied: pied(j, "nouveautes", "Nouveautés CapSup") }) };
+    m = { to: c.email, sujet: n.sujet, html: mailNouveautes(c.prenom, n.sujet, n.texte, SITE + "/?utm_source=email&utm_campaign=nouveautes", pied(j, "nouveautes", "Nouveautés CapSup")) };
   }
   // Marqué avant l'envoi : en cas de panne, un email peut manquer mais ne part jamais deux fois.
   await modifier(st, e.c, x => { x.envois = { ...(x.envois || {}), [e.k]: new Date().toISOString() }; });
@@ -135,4 +141,4 @@ export async function abonnes(st, liste) {
       if (c && c.verifie && c.prefs && c.prefs[liste] && c.prefs[liste].on) l.push(c);
   return { l, total: blobs.length };
 }
-export { magasin };
+export { magasin, DATES };
