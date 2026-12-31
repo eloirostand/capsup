@@ -569,50 +569,72 @@ function lienBilan(base, prenom, bilan) {
   return base.replace(/\/$/, "") + "/#bilan/" + deflateRawSync(Buffer.from(json, "utf8"), { level: 9 }).toString("base64url");
 }
 
-// Bloc « compte » de l'email, sous le bilan. Le bouton ouvre le bilan avec ?garder=1 : le site propose alors de créer
-// le compte et y range le bilan. Élève déjà connecté au moment de l'envoi : simple lien vers son espace.
+// Même univers que les autres emails CapSup : bloc bleu, chemin vers le drapeau, cartes blanches, tuiles pastel.
+// L'email montre un aperçu (3 formations, équilibre de la liste) et renvoie vers le bilan ; il ne reprend ni la synthèse
+// ni les résultats scolaires. Mise en page en tableaux : lisible aussi quand les images sont bloquées.
+const FM = "font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;", IMG = "https://capsup.org/assets/email/";
+const AMB = {
+  a: { un: "Ambitieuse", n: ["ambitieuse", "ambitieuses"], vif: "#7c4dff", texte: "#5b21b6", fond: "#efeafd" },
+  c: { un: "Cohérente", n: ["cohérente", "cohérentes"], vif: "#3b52d9", texte: "#2a3bb0", fond: "#e8ecff" },
+  s: { un: "De sécurité", n: ["de sécurité", "de sécurité"], vif: "#f0a02c", texte: "#8a4a05", fond: "#fff3df" },
+};
+const cleAmb = v => { const t = String(v.ambition || "").toLowerCase(); return t.startsWith("amb") ? "a" : t.startsWith("s") ? "s" : "c"; };
+const TBL = '<table role="presentation" cellpadding="0" cellspacing="0"';
+const VIDE = '<tr><td style="height:16px;line-height:16px;font-size:0">&nbsp;</td></tr>';
+const boutonMail = (url, t, fond, coul) => `${TBL} align="center"><tr><td bgcolor="${fond}" style="background:${fond};border-radius:999px"><a href="${esc(url)}" style="display:inline-block;padding:15px 32px;border-radius:999px;${FM}font-size:16px;font-weight:bold;color:${coul};text-decoration:none">${t}</a></td></tr></table>`;
+const titreMail = (t, s) => `<div style="${FM}font-size:22px;line-height:1.25;font-weight:bold;color:#1e232a">${t}</div>${s ? `<div style="${FM}font-size:15px;line-height:1.5;color:#4a5160;padding-top:6px">${s}</div>` : ""}`;
+
+// Les 3 premières formations du bilan, posées sur un chemin, puis l'équilibre de la liste
+function blocFormations(voies, parId, lien) {
+  const vues = voies.slice(0, 3), reste = voies.length - vues.length;
+  const etape = (point, contenu, dernier) => `<tr><td width="34" valign="top" align="center" style="width:34px;padding-top:4px${dernier ? "" : ";background-image:linear-gradient(#e3e6f8,#e3e6f8);background-size:3px 100%;background-position:center 8px;background-repeat:no-repeat"}">${point}</td><td valign="top" style="padding:0 0 ${dernier ? 4 : 22}px 12px;${FM}">${contenu}</td></tr>`;
+  const rond = (c, plein) => `${TBL} align="center"><tr><td width="${plein ? 12 : 14}" height="${plein ? 12 : 14}" style="width:${plein ? 12 : 14}px;height:${plein ? 12 : 14}px;border:${plein ? 5 : 3}px solid ${plein ? c : "#c4caf0"};border-radius:50%;background:#ffffff;font-size:0;line-height:0">&nbsp;</td></tr></table>`;
+  const lignes = vues.map((v, i) => {
+    const f = parId[v.id], a = AMB[cleAmb(v)], ou = [f.etablissement, f.ville && !String(f.etablissement || "").includes(f.ville) ? f.ville : ""].filter(Boolean).join(" · ");
+    return etape(rond(a.vif, true), `<div style="font-size:17px;line-height:1.3;font-weight:bold;color:#1e232a">${esc(f.nom)}</div><div style="font-size:14px;line-height:1.45;color:#4a5160;padding:2px 0 8px">${esc(ou)}</div><span style="display:inline-block;background:${a.fond};color:${a.texte};border-radius:999px;padding:4px 11px;font-size:12px;line-height:1.3;font-weight:bold">${a.un}</span>`, !reste && i === vues.length - 1);
+  }).join("") + (reste > 0 ? etape(rond("", false), `<a href="${esc(lien)}" style="font-size:15px;line-height:1.5;font-weight:bold;color:#3b52d9;text-decoration:none">${reste > 1 ? `Et ${reste} autres` : "Et une autre"} dans ton bilan &rarr;</a>`, true) : "");
+  const parts = ["a", "c", "s"].map(k => [AMB[k], voies.filter(v => cleAmb(v) === k).length]).filter(x => x[1]);
+  const barre = parts.map(([a, n], i) => `<td width="${Math.round(n / voies.length * 100)}%" bgcolor="${a.vif}" style="height:12px;line-height:12px;font-size:0;background:${a.vif};border-radius:${i ? 0 : 6}px ${i === parts.length - 1 ? "6px 6px" : "0 0"} ${i ? 0 : 6}px">&nbsp;</td>`).join('<td width="4" style="width:4px;font-size:0">&nbsp;</td>');
+  const legende = parts.map(([a, n]) => `<span style="display:inline-block;padding:0 14px 4px 0;white-space:nowrap"><span style="color:${a.vif};font-size:15px">&#9679;</span> <strong style="color:#1e232a">${n}</strong> ${a.n[n > 1 ? 1 : 0]}</span>`).join(" ");
+  return `<tr><td class="c" style="background:#ffffff;border:1px solid #ece6da;border-radius:30px;padding:32px 34px">
+${titreMail(voies.length > 1 ? "Tes premières pistes" : "Ta première piste", `Dans ton bilan, tu sauras pourquoi ${voies.length > 1 ? "elles te correspondent" : "elle te correspond"} et à quoi faire&nbsp;attention.`)}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:24px 0 0">${lignes}</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:26px 0 0"><tr><td style="background:#f8f5ee;border-radius:20px;padding:18px 20px"><div style="${FM}font-size:14px;font-weight:bold;color:#1e232a;padding-bottom:12px">L'équilibre de ta liste</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${barre}</tr></table><div style="${FM}font-size:13px;line-height:1.5;color:#4a5160;padding-top:12px">${legende}</div></td></tr></table>
+</td></tr>`;
+}
+
+// Bloc « compte ». Le bouton ouvre le bilan avec ?garder=1 : le site propose alors de créer le compte et y range le bilan.
+// Élève déjà connecté au moment de l'envoi : simple lien vers son espace.
 function blocCompte(lien, aCompte) {
-  const atouts = [
-    aCompte ? null : ["&#128278;", "Ton bilan toujours là", "Relis-le sur tous tes appareils, même sans cet email."],
-    ["&#9989;", "Tes tâches, vœu par vœu", "Quoi faire et avant quelle date, pour chaque formation que tu gardes."],
-    ["&#9997;&#65039;", "Tes lettres de motivation", "Écris-les pas à pas, avec des conseils et des exemples."],
-    ["&#128197;", "Tes dates Parcoursup", "Un compte à rebours, et des rappels par email si tu le choisis."],
-  ].filter(Boolean).map(([i, t, d]) => `<tr><td width="40" valign="top" style="padding:7px 0;font-size:20px;line-height:1.2">${i}</td><td style="padding:7px 0;font-family:Arial,sans-serif;font-size:14px;line-height:1.45;color:#c9d2f5"><strong style="color:#ffffff;font-size:15px">${t}</strong><br>${d}</td></tr>`).join("");
+  const T = [aCompte ? ["favorite", "Tes vœux suivis", "Un statut et une note privée pour chaque formation.", "#ffecec"] : ["assignment", "Ton bilan toujours là", "Relis-le sur tous tes appareils, même sans cet email.", "#eef0ff"],
+    ["fact_check", "Tes tâches, vœu par vœu", "Quoi faire et avant quelle date.", aCompte ? "#eef0ff" : "#ffecec"],
+    ["edit_note", "Tes lettres de motivation", "Écris-les pas à pas, avec des conseils.", "#e7f6ec"],
+    ["event", "Tes dates Parcoursup", "Un compte à rebours, et des rappels si tu les actives.", "#fff3df"]];
+  const tuile = ([i, t, d, fond]) => `<!--[if mso]><td width="250" valign="top"><![endif]--><div class="t" style="display:inline-block;width:100%;max-width:248px;vertical-align:top"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${fond};border-radius:22px"><tr><td class="h" valign="top" style="padding:18px;height:142px;${FM}text-align:left"><img src="${IMG}${i}.png" width="40" height="40" alt="" class="i" style="display:block;border:0;border-radius:13px;margin-bottom:12px"><div class="x"><div style="font-size:16px;line-height:1.3;font-weight:bold;color:#1e232a">${t}</div><div style="font-size:14px;line-height:1.45;color:#4a5160;padding-top:4px">${d}</div></div></td></tr></table></td></tr></table></div><!--[if mso]></td><![endif]-->`;
   const url = aCompte ? "https://capsup.org/#compte" : lien.replace("/#bilan/", "/?garder=1#bilan/");
-  return `<tr><td style="height:16px;line-height:16px;font-size:16px">&nbsp;</td></tr>
-<tr><td style="background:#141B33;border-radius:20px;padding:26px 24px">
-<div style="font-family:Arial,sans-serif;font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#ffcf7a">${aCompte ? "Ton espace CapSup" : "Compte gratuit"}</div>
-<div style="font-family:Arial,sans-serif;font-size:22px;font-weight:bold;line-height:1.25;color:#ffffff;padding:6px 0 12px">${aCompte ? "Et maintenant, prépare tes vœux" : "Garde ton bilan, et passe à la suite"}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px">${atouts}</table>
-<table role="presentation" cellpadding="0" cellspacing="0" align="center"><tr><td style="background:#ffcf7a;border-radius:12px"><a href="${esc(url)}" style="display:inline-block;padding:14px 26px;font-family:Arial,sans-serif;font-size:15px;font-weight:bold;color:#141B33;text-decoration:none">${aCompte ? "Ouvrir mon espace" : "Garder mon bilan"} &rarr;</a></td></tr></table>
+  return `<tr><td class="c" align="center" style="background:#ffffff;border:1px solid #ece6da;border-radius:30px;padding:32px 26px 30px">
+${aCompte ? titreMail("Et maintenant, prépare&nbsp;tes&nbsp;vœux", "Tout se passe dans ton espace CapSup.") : titreMail("Garde ton bilan, et&nbsp;passe&nbsp;à&nbsp;la&nbsp;suite", "Avec un compte gratuit, tu prépares Parcoursup au même endroit.")}
+<div style="font-size:0;padding:16px 0 18px"><!--[if mso]><table role="presentation"><tr><![endif]-->${T.slice(0, 2).map(tuile).join("")}<!--[if mso]></tr><tr><![endif]-->${T.slice(2).map(tuile).join("")}<!--[if mso]></tr></table><![endif]--></div>
+${boutonMail(url, aCompte ? "Ouvrir mon espace" : "Garder mon bilan", "#3b52d9", "#ffffff")}
 </td></tr>`;
 }
 
 function emailHtml(prenom, bilan, fiches, lien, excuse = false, aCompte = false) {
   const parId = Object.fromEntries(fiches.map(f => [f.id, f]));
-  const voies = (bilan.voies || []).filter(v => parId[v.id]);
-  const n = k => voies.filter(v => String(v.ambition || "").toLowerCase().startsWith(k)).length;
-  const tuile = (val, lib, fond, coul) => `<td width="33%" style="padding:4px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${fond};border-radius:14px"><tr><td align="center" style="padding:14px 6px;font-family:Arial,sans-serif"><div style="font-size:26px;font-weight:bold;color:${coul};line-height:1.1">${val}</div><div style="font-size:12px;color:#5b6476;padding-top:2px">${lib}</div></td></tr></table></td>`;
-  const bouton = `<table role="presentation" cellpadding="0" cellspacing="0" align="center"><tr><td style="background:#2B55E8;border-radius:12px"><a href="${esc(lien)}" style="display:inline-block;padding:15px 30px;font-family:Arial,sans-serif;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none">Lire mon bilan sur CapSup &rarr;</a></td></tr></table>`;
-  const contenu = ["Tes " + voies.length + " formations classées, avec pour chacune pourquoi elle te correspond", "Les chiffres clés de chaque formation, avec leur année et leur source", "L'équilibre de ta liste de vœux", "Le calendrier et les points de vigilance"].concat((bilan.autres_pistes || []).length ? ["D'autres pistes à explorer"] : [])
-    .map(t => `<tr><td width="26" valign="top" style="padding:5px 0;font-family:Arial,sans-serif;font-size:16px;color:#2B55E8">&#10003;</td><td style="padding:5px 0;font-family:Arial,sans-serif;font-size:14px;color:#1e232a">${esc(t)}</td></tr>`).join("");
-  return `<!doctype html><html><body style="margin:0;padding:0;background:#f8f5ee">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8f5ee"><tr><td align="center" style="padding:28px 12px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
-<tr><td style="padding:0 4px 18px"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td valign="middle" style="padding-right:12px"><img src="https://capsup.org/logo-capsup-1109.png" width="44" height="44" alt="CapSup" style="display:block;border:0;width:44px;height:44px;border-radius:50%"></td><td valign="middle" style="font-family:Arial,sans-serif;font-size:28px;font-weight:bold;color:#141B33">CapSup</td></tr></table></td></tr>
-<tr><td style="background:#ffffff;border:1.5px solid #c9d4f6;border-radius:20px;padding:28px 24px">
-<div style="font-family:Arial,sans-serif;font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#2B55E8">Ton bilan d'orientation</div>
-<div style="font-family:Arial,sans-serif;font-size:26px;font-weight:bold;color:#1e232a;padding:6px 0 10px">${prenom ? esc(prenom) + ", ton" : "Ton"} bilan est prêt</div>
-${excuse ? `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.55;color:#3d4452;padding-bottom:10px">Nous sommes désolés pour le délai : un problème technique de notre côté a retardé l'envoi de ton bilan.</div>` : ""}
-<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.55;color:#3d4452">Nous avons étudié tes réponses et sélectionné les formations qui correspondent le mieux à ton profil.</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:20px 0 8px"><tr>${tuile(n("amb"), "ambitieuses", "#efeafd", "#5b21b6")}${tuile(voies.length - n("amb") - n("s"), "cohérentes", "#e8eefc", "#1e40af")}${tuile(n("s"), "de sécurité", "#fff4dc", "#92400e")}</tr></table>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:14px 0 22px">${contenu}</table>
-${bouton}
-<div style="font-family:Arial,sans-serif;font-size:12px;color:#717680;text-align:center;padding-top:14px">Ce lien est personnel : il contient ton bilan. Garde cet email pour le retrouver.</div>
-</td></tr>
+  const voies = (bilan.voies || []).filter(v => parId[v.id]).sort((x, y) => (Number(x.rang) || 99) - (Number(y.rang) || 99));
+  const nom = String(prenom || "").trim();
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>Ton bilan d'orientation CapSup</title><style>@media (max-width:520px){.t{max-width:100%!important}.h{height:auto!important;padding:14px 16px!important}.i{float:left;margin:0 14px 0 0!important}.x{overflow:hidden}.c{padding-left:20px!important;padding-right:20px!important}.g{font-size:36px!important}}</style></head><body style="margin:0;padding:0;background:#f8f5ee"><div style="display:none;max-height:0;overflow:hidden;font-size:1px;color:#f8f5ee">Tes pistes, l'équilibre de ta liste et la suite pour Parcoursup.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8f5ee"><tr><td align="center" style="padding:24px 10px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
+<tr><td bgcolor="#3b52d9" style="background-color:#3b52d9;background-image:linear-gradient(170deg,#2a3bb0 0%,#3b52d9 55%,#4f46e5 100%);border-radius:30px;overflow:hidden"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+<tr><td class="c" style="padding:28px 34px 0">${TBL}><tr><td valign="middle" style="padding-right:10px"><img src="https://capsup.org/logo-capsup-1109.png" width="38" height="38" alt="" style="display:block;border:0;border-radius:50%"></td><td valign="middle" style="${FM}font-size:21px;font-weight:bold;color:#ffffff">CapSup</td></tr></table></td></tr>
+<tr><td class="c" style="padding:34px 34px 0"><div class="g" style="${FM}font-size:46px;line-height:1.08;font-weight:bold;letter-spacing:-1px;color:#ffffff">${nom ? `<span style="color:#ffc46b">${esc(nom)},</span><br>ton` : "Ton"} bilan est prêt.</div>
+<div style="${FM}font-size:16px;line-height:1.55;color:#e3e7ff;padding:16px 0 26px">${excuse ? "Nous sommes désolés pour le délai : un problème technique de notre côté a retardé l'envoi. " : ""}Nous avons étudié tes réponses et choisi ${voies.length > 1 ? `${voies.length}&nbsp;formations` : "une formation"} pour ton&nbsp;profil.</div>
+${boutonMail(lien, "Lire mon bilan", "#ffffff", "#2a3bb0").replace(' align="center"', "")}</td></tr>
+<tr><td style="padding:14px 0 18px"><img src="${IMG}chemin.png" width="560" alt="" style="display:block;border:0;width:100%;max-width:560px;height:auto"></td></tr></table></td></tr>
+${VIDE}
+${voies.length ? blocFormations(voies, parId, lien) + VIDE : ""}
 ${blocCompte(lien, aCompte)}
-<tr><td style="padding:18px 8px;font-family:Arial,sans-serif;font-size:12px;line-height:1.5;color:#717680;text-align:center">Une question ? Réponds simplement à cet email.<br>CapSup &middot; capsup.org</td></tr>
-</table></td></tr></table></body></html>`;
+<tr><td align="center" style="padding:22px 14px 6px;${FM}font-size:12px;line-height:1.65;color:#6a7080">Le lien vers ton bilan est personnel : garde cet email pour le retrouver.<br>Une question ? Réponds simplement à cet email.<br>CapSup &middot; Ton nouveau conseiller d'orientation &middot; <a href="https://capsup.org/" style="color:#6a7080">capsup.org</a></td></tr></table></td></tr></table></body></html>`;
 }
 
 // ---------- Point d'entrée ----------
