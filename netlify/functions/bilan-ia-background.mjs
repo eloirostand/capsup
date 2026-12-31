@@ -569,7 +569,26 @@ function lienBilan(base, prenom, bilan) {
   return base.replace(/\/$/, "") + "/#bilan/" + deflateRawSync(Buffer.from(json, "utf8"), { level: 9 }).toString("base64url");
 }
 
-function emailHtml(prenom, bilan, fiches, lien, excuse = false) {
+// Bloc « compte » de l'email, sous le bilan. Le bouton ouvre le bilan avec ?garder=1 : le site propose alors de créer
+// le compte et y range le bilan. Élève déjà connecté au moment de l'envoi : simple lien vers son espace.
+function blocCompte(lien, aCompte) {
+  const atouts = [
+    aCompte ? null : ["&#128278;", "Ton bilan toujours là", "Relis-le sur tous tes appareils, même sans cet email."],
+    ["&#9989;", "Tes tâches, vœu par vœu", "Quoi faire et avant quelle date, pour chaque formation que tu gardes."],
+    ["&#9997;&#65039;", "Tes lettres de motivation", "Écris-les pas à pas, avec des conseils et des exemples."],
+    ["&#128197;", "Tes dates Parcoursup", "Un compte à rebours, et des rappels par email si tu le choisis."],
+  ].filter(Boolean).map(([i, t, d]) => `<tr><td width="40" valign="top" style="padding:7px 0;font-size:20px;line-height:1.2">${i}</td><td style="padding:7px 0;font-family:Arial,sans-serif;font-size:14px;line-height:1.45;color:#c9d2f5"><strong style="color:#ffffff;font-size:15px">${t}</strong><br>${d}</td></tr>`).join("");
+  const url = aCompte ? "https://capsup.org/#compte" : lien.replace("/#bilan/", "/?garder=1#bilan/");
+  return `<tr><td style="height:16px;line-height:16px;font-size:16px">&nbsp;</td></tr>
+<tr><td style="background:#141B33;border-radius:20px;padding:26px 24px">
+<div style="font-family:Arial,sans-serif;font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#ffcf7a">${aCompte ? "Ton espace CapSup" : "Compte gratuit"}</div>
+<div style="font-family:Arial,sans-serif;font-size:22px;font-weight:bold;line-height:1.25;color:#ffffff;padding:6px 0 12px">${aCompte ? "Et maintenant, prépare tes vœux" : "Garde ton bilan, et passe à la suite"}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px">${atouts}</table>
+<table role="presentation" cellpadding="0" cellspacing="0" align="center"><tr><td style="background:#ffcf7a;border-radius:12px"><a href="${esc(url)}" style="display:inline-block;padding:14px 26px;font-family:Arial,sans-serif;font-size:15px;font-weight:bold;color:#141B33;text-decoration:none">${aCompte ? "Ouvrir mon espace" : "Garder mon bilan"} &rarr;</a></td></tr></table>
+</td></tr>`;
+}
+
+function emailHtml(prenom, bilan, fiches, lien, excuse = false, aCompte = false) {
   const parId = Object.fromEntries(fiches.map(f => [f.id, f]));
   const voies = (bilan.voies || []).filter(v => parId[v.id]);
   const n = k => voies.filter(v => String(v.ambition || "").toLowerCase().startsWith(k)).length;
@@ -591,6 +610,7 @@ ${excuse ? `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:
 ${bouton}
 <div style="font-family:Arial,sans-serif;font-size:12px;color:#717680;text-align:center;padding-top:14px">Ce lien est personnel : il contient ton bilan. Garde cet email pour le retrouver.</div>
 </td></tr>
+${blocCompte(lien, aCompte)}
 <tr><td style="padding:18px 8px;font-family:Arial,sans-serif;font-size:12px;line-height:1.5;color:#717680;text-align:center">Une question ? Réponds simplement à cet email.<br>CapSup &middot; capsup.org</td></tr>
 </table></td></tr></table></body></html>`;
 }
@@ -690,7 +710,7 @@ export const handler = async (event) => {
   const corps = {
     action: "brouillon", token: BILAN_TOKEN, id: String(id || ""), to: email, prenom,
     sujet: (prenom ? prenom + ", ton" : "Ton") + " bilan d'orientation CapSup est prêt",
-    html: lien ? emailHtml(prenom || "", bilan, fiches, lien, excuse === true) : "",
+    html: lien ? emailHtml(prenom || "", bilan, fiches, lien, excuse === true, !!(data && data.compte)) : "",
     envoyer,
     rapport: erreur ? "ÉCHEC de la génération : " + erreur + ". Bilan à faire à la main."
       : (rapport.problemes.length ? "À VÉRIFIER : " + rapport.problemes.join(" ; ")

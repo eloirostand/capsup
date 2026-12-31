@@ -55,6 +55,14 @@ else document.documentElement.classList.add("cs-icones");
       return function () { if (P) P.quitter(); if (vue === el) vue = null; };
     },
     vitrine: vitrine,
+    vitrineBilan: vitrineBilan,
+    garderBilan: garderBilan,
+    // Bouton « garder mon bilan » de l'email (/?garder=1#bilan/…) : création du compte, ou simple lecture si l'élève est connecté
+    depuisEmail: function (raw, p) {
+      if (!pret || !/[?&]garder=1\b/.test(location.search)) return;
+      history.replaceState(history.state, "", location.pathname + location.hash);
+      if (!U) garderBilan(raw, p, "email");
+    },
     monterListe: function (el, n) {
       var f = function () { listePartagee(el, n); }; f(); window.addEventListener("hashchange", f);
       return function () { window.removeEventListener("hashchange", f); };
@@ -90,14 +98,17 @@ else document.documentElement.classList.add("cs-icones");
     function c(cls, i, t, s) { return h("div", { cls: "dc-c " + cls }, h("span", { cls: "dc-i" }, ic(i)), h("div", null, h("strong", null, t), h("span", null, s))); }
     return h("div", { cls: "dc", "aria-hidden": "true" }, svg(DECOR, "dc-s"), c("dc-1", "favorite", "Mes vœux", "Statut et notes, un par un"), c("dc-2", "assignment", "Mes bilans", "Relis-les quand tu veux"), c("dc-3", "event", "Mes échéances", "Les dates Parcoursup 2027"));
   }
-  function cadre(contenu) { return h("div", { cls: "cpt-porte" }, decor(), h("div", { cls: "cpt-carte" }, contenu)); }
+  // Venu d'un bilan : on rappelle qu'il sera rangé dans le compte
+  function cadre(contenu) { var a = null; try { a = sessionStorage.getItem(LS.raw); } catch (e) {} return h("div", { cls: "cpt-porte" }, decor(), h("div", { cls: "cpt-carte" }, a ? h("p", { cls: "inv-sur cpt-garde" }, ic("bookmark_added"), "Ton bilan se rangera ici tout seul") : null, contenu)); }
 
   /* ---------- invitation à créer un compte : encadré et section de l'accueil ---------- */
   function mesurer(n, d) { try { if (window.umami && umami.track) umami.track(n, d); } catch (e) {} }
   // icône, titre, détail, couleur. L'encadré montre les 3 premiers, l'accueil les montre tous.
   var ATOUTS = [["fact_check", "Tes tâches, vœu par vœu", "Quoi faire et avant quelle date, les plus urgentes en premier.", 0], ["edit_note", "Tes lettres de motivation", "Écris-les pas à pas, avec des conseils et des exemples.", 2], ["event", "Tes dates et tes rappels", "Compte à rebours, portes ouvertes, oraux, et des emails au choix.", 1],
     ["favorite", "Tes vœux suivis", "Un statut et une note privée pour chacun.", 0], ["assignment", "Tes bilans gardés", "Relis-les quand tu veux, sur tous tes appareils.", 2], ["group", "Ta liste à montrer", "Un lien pour tes proches, sans tes notes ni tes lettres.", 3]];
-  function atouts(n) { return h("ul", { cls: "inv-at" }, ATOUTS.slice(0, n).map(function (a, i) { return h("li", { style: "--i:" + i }, h("span", { cls: "inv-i inv-i" + a[3] }, ic(a[0])), h("div", null, h("strong", null, a[1]), h("span", null, a[2]))); })); }
+  var ATOUTS_BILAN = [["assignment", "Ton bilan toujours là", "Relis-le quand tu veux, sur tous tes appareils, même sans l'email.", 2], ["fact_check", "Tes tâches, vœu par vœu", "Ajoute une formation à tes favoris : tu vois quoi faire et avant quelle date.", 0], ["edit_note", "Tes lettres de motivation", "Écris-les pas à pas, avec des conseils et des exemples.", 2],
+    ["event", "Tes dates et tes rappels", "Compte à rebours Parcoursup, et des emails si tu le choisis.", 1], ["group", "Ta liste à montrer", "Un lien pour tes proches, sans tes notes ni tes lettres.", 3]];
+  function atouts(n, L) { return h("ul", { cls: "inv-at" }, (L || ATOUTS).slice(0, n).map(function (a, i) { return h("li", { style: "--i:" + i }, h("span", { cls: "inv-i inv-i" + a[3] }, ic(a[0])), h("div", null, h("strong", null, a[1]), h("span", null, a[2]))); })); }
   // Aperçu animé de l'espace : un exemple, sans donnée réelle
   function apercu() {
     var j = new Date().toLocaleDateString("sv-SE"), p = DATES.filter(function (x) { return x[0] >= j; })[0], n = p && Math.round((new Date(p[0] + "T12:00:00") - new Date(j + "T12:00:00")) / 864e5);
@@ -119,6 +130,28 @@ else document.documentElement.classList.add("cs-icones");
       el.replaceChildren(h("section", { cls: "inv-v", "aria-labelledby": "inv-v-t" }, h("div", { cls: "inv-v-c" }, apercu(), h("div", { cls: "inv-v-t" },
         h("p", { cls: "inv-sur" }, "Nouveau"), h("h2", { id: "inv-v-t" }, deg("Ton espace CapSup")), h("p", { cls: "inv-so" }, "Un compte gratuit pour préparer Parcoursup, de la première idée à la confirmation de tes vœux."), atouts(6),
         h("div", { cls: "inv-ac" }, btn("Créer mon compte", function () { mesurer("invitation-acceptee", { ou: "accueil" }); versCompte(); }, "cpt-p", "person_add"), h("button", { type: "button", cls: "inv-lien", on: { click: function () { versCompte("", true); } } }, "J'ai déjà un compte"))))));
+    }
+    f(); window.addEventListener("cs-compte", f);
+    return function () { window.removeEventListener("cs-compte", f); };
+  }
+
+  /* ---------- page du bilan : le garder dans un compte ---------- */
+  function garderBilan(raw, p, ou, login) { C.apres(raw); mesurer("invitation-acceptee", { ou: ou }); versCompte(p, login); }
+  // Aperçu avec les vraies formations du bilan affiché ; F : fiches des formations proposées
+  function apercuBilan(p, F) {
+    return h("div", { cls: "inv-ap", "aria-hidden": "true" },
+      h("div", { cls: "inv-c" }, h("div", { cls: "inv-h" }, h("span", { cls: "inv-av" }, p ? p.slice(0, 1).toUpperCase() : ic("person")), h("div", null, h("strong", null, p ? "Bilan de " + p : "Ton bilan"), h("span", null, F.length + (F.length > 1 ? " formations proposées" : " formation proposée")))),
+        F.slice(0, 3).map(function (f, i) { return h("div", { cls: "inv-l", style: "--i:" + i }, h("div", null, h("strong", null, f.name), h("span", null, f.university)), h("span", { cls: "inv-st" }, h("i", { cls: "inv-e" }, "Dans l'email"), h("i", { cls: "inv-b inv-ok" }, "Gardée"))); }),
+        F.length > 3 ? h("p", { cls: "inv-pr" }, "Et " + (F.length - 3) + (F.length > 4 ? " autres" : " autre")) : null),
+      h("div", { cls: "inv-fl" }, h("span", { cls: "inv-i inv-i2" }, ic("edit_note")), h("div", null, h("strong", null, "Et ensuite, ta lettre"), h("span", null, "Étape par étape"))));
+  }
+  function vitrineBilan(el, raw, p, F) {
+    function f() {
+      if (U || !pret) return el.replaceChildren();
+      if (el.firstChild) return;
+      el.replaceChildren(h("section", { cls: "inv-v inv-bil", "aria-labelledby": "inv-b-t" }, h("div", { cls: "inv-v-c" }, apercuBilan(p, F), h("div", { cls: "inv-v-t" },
+        h("p", { cls: "inv-sur" }, "Compte gratuit"), h("h2", { id: "inv-b-t" }, "Garde ton bilan, ", h("span", { cls: "cs-deg" }, "et passe à la suite")), h("p", { cls: "inv-so" }, "Pour l'instant, il n'existe que dans ton email. Avec un compte, tu le retrouves partout et tu prépares tes vœux au même endroit."), atouts(5, ATOUTS_BILAN),
+        h("div", { cls: "inv-ac" }, btn("Garder mon bilan", function () { garderBilan(raw, p, "bilan"); }, "cpt-p", "bookmark_add"), h("button", { type: "button", cls: "inv-lien", on: { click: function () { garderBilan(raw, "", "bilan", true); } } }, "J'ai déjà un compte"))))));
     }
     f(); window.addEventListener("cs-compte", f);
     return function () { window.removeEventListener("cs-compte", f); };
