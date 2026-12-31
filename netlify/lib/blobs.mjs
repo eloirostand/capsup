@@ -1,5 +1,5 @@
 // @netlify/blobs (MIT) — copie locale : le site n a pas d etape npm install. Ne pas modifier a la main.
-import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);
+import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url || process.cwd() + "/fonction.js");
 
 // node_modules/@netlify/runtime-utils/dist/main.js
 var getString = (input) => typeof input === "string" ? input : JSON.stringify(input);
