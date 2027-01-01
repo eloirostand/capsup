@@ -51,13 +51,13 @@ export async function demanderMotdepasse(st, cle, c) {
 
 // Demande d'avis : une seule par adresse sur 6 mois, 3 jours après l'envoi du bilan, entre 9 h et 21 h.
 const empreinteAvis = email => sha("avis:" + normEmail(email)).slice(0, 32);
-export async function prevoirAvis(st, email, prenom) {
+export async function prevoirAvis(st, email, prenom, delai = 3 * JOUR) {
   const h = empreinteAvis(email), limite = new Date(Date.now() - 180 * JOUR).toISOString().slice(0, 10);
   const { blobs } = await st.list({ prefix: "av/" }), vieux = b => b.key.split("/")[2] < limite;
   await Promise.all(blobs.filter(vieux).map(b => st.delete(b.key)));
   if (blobs.some(b => b.key.startsWith(`av/${h}/`) && !vieux(b))) return false;
   await st.setJSON(`av/${h}/${aujourdhui()}`, {});
-  await st.setJSON(`q/c-avis-${Date.now() + 3 * JOUR}-${h}`, { k: "avis", email: normEmail(email), prenom: String(prenom || "").trim().slice(0, 40), essais: 0 });
+  await st.setJSON(`q/c-avis-${Date.now() + delai}-${h}`, { k: "avis", email: normEmail(email), prenom: String(prenom || "").trim().slice(0, 40), essais: 0 });
   return true;
 }
 export async function annulerAvis(st, email) {
