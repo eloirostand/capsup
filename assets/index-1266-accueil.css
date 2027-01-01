@@ -1558,3 +1558,7 @@ section.inv-bil{padding:1.2rem 0 1.6rem}.inv-bil h2{font-size:1.8rem;text-wrap:b
 @media (max-width:359px){.ha-re span{font-size:14px}.ha-k .ha-o,.ha-ta .ha-o{flex-wrap:wrap;gap:6px 12px}.ha-k .ha-o>span:first-child{flex-basis:100%}}
 .cs-page-anim:has(>.ha)+footer{margin-top:0}
 @media print{.ha-li{display:none}}
+
+/* v121 — accueil un peu dézoomé ; les petits textes et les zones à toucher gardent une taille confortable */
+.ha{zoom:.86}.ha-so{text-wrap:balance}.ha-w{max-width:1260px}.ha small,.ha-q,.ha-lq,.ha-e{font-size:15px}
+@media (max-width:860px){.ha{zoom:.92}.ha-w{padding-left:22px;padding-right:22px}.ha :is(.ha-su,.ha-pu button,.ha-co2 a){min-height:48px}}
