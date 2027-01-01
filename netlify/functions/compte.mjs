@@ -1,8 +1,8 @@
 // CapSup — comptes élèves : inscription, connexion, favoris, bilans, abonnements emails.
 // Appels : POST /api/compte, corps JSON { action, … }. Session dans un cookie illisible par les scripts de la page.
-// Les mots de passe et codes de secours ne sont jamais stockés en clair (scrypt).
+// Les mots de passe ne sont jamais stockés en clair (scrypt). Mot de passe oublié : lien envoyé par email, valable une fois pendant une heure.
 import { magasin, sha, aleatoire, normEmail, cleCompte, hacher, verifier, ajouterBilan, modifier, JOUR } from "../lib/comptes.mjs";
-import { demanderConfirmation, emailsActifs } from "../lib/emails.mjs";
+import { demanderConfirmation, demanderMotdepasse, emailsActifs } from "../lib/emails.mjs";
 import { adresseRefusee } from "./verifier-email.mjs";
 
 export const config = {
@@ -33,12 +33,6 @@ function mdpOk(m) {
   if (typeof m !== "string" || m.length < 8) throw new Refus("Ton mot de passe doit faire au moins 8 caractères.");
   if (m.length > 200) throw new Refus("Mot de passe trop long.");
 }
-// Code de secours : 16 caractères sans ambiguïté (80 bits), affiché une seule fois.
-function codeSecours() {
-  const A = "0123456789ABCDEFGHJKMNPQRSTVWXYZ", o = crypto.getRandomValues(new Uint8Array(16));
-  return [...o].map(x => A[x & 31]).join("").replace(/(.{4})(?=.)/g, "$1-");
-}
-const codeNorm = c => String(c || "").toUpperCase().replace(/O/g, "0").replace(/[IL]/g, "1").replace(/[^A-Z0-9]/g, "");
 const lirePrefs = p => Object.fromEntries(PREFS.map(k => [k, { on: !!(p && p[k]), le: new Date().toISOString() }]));
 
 async function ouvrirSession(st, cle, c) {
@@ -74,7 +68,7 @@ async function ajouterFavoris(st, uid, ids) {
   await Promise.all(l.map(i => st.set(`f/${uid}/${i}`, "1")));
 }
 
-// Vérifie un secret (mot de passe ou code) avec blocage temporaire après trop d'échecs.
+// Vérifie le mot de passe avec blocage temporaire après trop d'échecs.
 async function controler(st, cle, c, champ, secret, msg) {
   if (c.bloque > Date.now()) throw new Refus("Trop d'essais. Réessaie dans 15 minutes.", 429);
   if (await verifier(secret, c[champ])) {
@@ -96,9 +90,8 @@ const PUBLIQUES = {
     let refusee = false;
     try { refusee = await adresseRefusee(email.split("@").pop()); } catch (e) { /* DNS indisponible : on accepte */ }
     if (refusee) throw new Refus("Cette adresse ne reçoit pas d'emails. Vérifie la partie après le @.");
-    const code = codeSecours(), cle = cleCompte(email);
-    const [mdp, sec] = await Promise.all([hacher(d.motdepasse), hacher(codeNorm(code))]);
-    const c = { uid: aleatoire(12), v: 1, email, prenom, mdp, code: sec, cree: new Date().toISOString(), accord: new Date().toISOString(),
+    const cle = cleCompte(email), mdp = await hacher(d.motdepasse);
+    const c = { uid: aleatoire(12), v: 1, email, prenom, mdp, cree: new Date().toISOString(), accord: new Date().toISOString(),
       prefs: lirePrefs(d.prefs), echecs: 0, bloque: 0 };
     const r = await st.setJSON(cle, c, { onlyIfNew: true });
     if (!r.modified) throw new Refus("Un compte existe déjà avec cette adresse. Connecte-toi.", 409);
@@ -109,23 +102,44 @@ const PUBLIQUES = {
       const p = await st.get("p/" + d.parrain, { type: "json" });
       if (p) await modifier(st, p.c, x => { if (x.uid === p.uid) x.amis = (x.amis || 0) + 1; });
     }
-    return rep({ ok: true, code, ...(await etat(st, c)) }, 200, await ouvrirSession(st, cle, c));
+    return rep({ ok: true, ...(await etat(st, c)) }, 200, await ouvrirSession(st, cle, c));
   },
   async connexion(st, d) {
     const cle = cleCompte(d.email), c = await st.get(cle, { type: "json" }), msg = "Email ou mot de passe incorrect.";
     if (!c) { await verifier(String(d.motdepasse || ""), LEURRE); throw new Refus(msg, 401); }
     await controler(st, cle, c, "mdp", String(d.motdepasse || "").slice(0, 200), msg);
+    if (c.code) await modifier(st, cle, x => { delete x.code; }); // ancien code de secours (jusqu'à la v116) : effacé
     await ajouterFavoris(st, c.uid, d.favoris);
     return rep({ ok: true, ...(await etat(st, c)) }, 200, await ouvrirSession(st, cle, c));
   },
-  async secours(st, d) {
+  // Même réponse que le compte existe ou non. Un email toutes les 2 minutes et 5 par jour au plus.
+  async oubli(st, d) {
+    const email = normEmail(d.email);
+    if (email.length > 160 || !/^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/.test(email)) throw new Refus("Adresse email invalide.");
+    if (!(await emailsActifs(st))) throw new Refus("L'envoi des emails est en pause. Écris-nous à contact@capsup.org depuis l'adresse de ton compte.", 503);
+    const cle = cleCompte(email), jour = new Date().toISOString().slice(0, 10);
+    let envoyer = false;
+    await modifier(st, cle, x => {
+      const o = x.oublis && x.oublis.j === jour ? x.oublis : { j: jour, n: 0, t: (x.oublis || {}).t || 0 };
+      envoyer = o.n < 5 && Date.now() - o.t > 2 * 60e3;
+      if (envoyer) x.oublis = { j: jour, n: o.n + 1, t: Date.now() };
+    }).then(c => c && envoyer && demanderMotdepasse(st, cle, c));
+    return rep({ ok: true });
+  },
+  // Lien reçu par email : nouveau mot de passe, puis connexion. Les autres appareils sont déconnectés.
+  async "nouveau-mdp"(st, d) {
     mdpOk(d.motdepasse);
-    const cle = cleCompte(d.email), c = await st.get(cle, { type: "json" }), msg = "Email ou code de secours incorrect.";
-    if (!c) { await verifier("x", LEURRE); throw new Refus(msg, 401); }
-    await controler(st, cle, c, "code", codeNorm(d.code).slice(0, 40), msg);
-    const code = codeSecours(), [mdp, sec] = await Promise.all([hacher(d.motdepasse), hacher(codeNorm(code))]);
-    const n = await modifier(st, cle, x => { x.mdp = mdp; x.code = sec; x.v++; x.echecs = 0; x.bloque = 0; }); // ferme les autres sessions
-    return rep({ ok: true, code, ...(await etat(st, n)) }, 200, await ouvrirSession(st, cle, n));
+    const perime = () => new Refus("Ce lien n'est plus valable. Demande-en un nouveau ci-dessous.", 410);
+    const h = /^[A-Za-z0-9_-]{40,60}$/.test(String(d.jeton || "")) ? sha(d.jeton) : "", o = h && await st.get("o/" + h, { type: "json" });
+    if (!o) throw perime();
+    const mdp = await hacher(d.motdepasse);
+    const n = await modifier(st, o.c, x => {
+      if (x.uid !== o.uid || !x.oubli || x.oubli.h !== h || x.oubli.exp < Date.now()) throw perime();
+      x.mdp = mdp; x.v++; x.echecs = 0; x.bloque = 0; delete x.oubli; delete x.code;
+    });
+    await st.delete("o/" + h);
+    if (!n) throw perime();
+    return rep({ ok: true, ...(await etat(st, n)) }, 200, await ouvrirSession(st, o.c, n));
   },
   async deconnexion(st, d, req) {
     const j = jeton(req);
@@ -252,7 +266,7 @@ const PRIVEES = {
     mdpOk(d.nouveau);
     await controler(st, cle, c, "mdp", String(d.ancien || "").slice(0, 200), "Mot de passe actuel incorrect.");
     const mdp = await hacher(d.nouveau);
-    const n = await modifier(st, cle, x => { x.mdp = mdp; x.v++; });
+    const n = await modifier(st, cle, x => { x.mdp = mdp; x.v++; delete x.oubli; });
     return rep({ ok: true }, 200, await ouvrirSession(st, cle, n));
   },
   async supprimer(st, { c, cle }, d) {
@@ -266,6 +280,8 @@ const PRIVEES = {
     if (c.parrain) await st.delete("p/" + c.parrain);
     if (c.lien) await st.delete("m/" + sha(c.lien));
     await st.delete("q/a-conf-" + c.uid);
+    await st.delete("q/a-0mdp-" + c.uid);
+    if (c.oubli) await st.delete("o/" + c.oubli.h);
     await st.delete(cle); // les sessions et références restantes deviennent inutilisables
     return rep({ ok: true }, 200, { "set-cookie": cookie("", 0) });
   },

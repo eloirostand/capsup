@@ -41,6 +41,11 @@ export async function demanderConfirmation(st, cle, c) {
   await st.setJSON("q/a-conf-" + c.uid, { c: cle, uid: c.uid, k: "confirmation", essais: 0 });
 }
 
+// Mot de passe oublié : « 0mdp » passe avant les autres emails de la file. Le lien n'est créé qu'au moment de l'envoi.
+export async function demanderMotdepasse(st, cle, c) {
+  await st.setJSON("q/a-0mdp-" + c.uid, { c: cle, uid: c.uid, k: "motdepasse", essais: 0, t: Date.now() });
+}
+
 // ---------- Mise en forme (le script Google retire les balises pour la version texte : pas de bloc <style> ici) ----------
 const PIED_CONTACT = "Une question ? Écris à contact@capsup.org.";
 const paragraphes = t => String(t || "").trim().split(/\n\s*\n/).map((p, i, l) => `<p style="${FM}font-size:16px;line-height:1.6;color:#3d4452;margin:0 0 ${i < l.length - 1 ? 14 : 0}px">${esc(p).replace(/\n/g, "<br>")}</p>`).join("");
@@ -53,6 +58,10 @@ export const mailConfirmation = (prenom, prefs, url) => page(
   [titreMail("Ce que tu as choisi") + etapes([prefs.dates && prefs.dates.on ? "Dates clés Parcoursup : un rappel avant chaque échéance, de janvier à juin." : "", prefs.nouveautes && prefs.nouveautes.on ? "Nouveautés CapSup : les nouvelles fonctions du site." : ""].filter(Boolean), "&#10003;")
     + `<div style="${FM}font-size:14px;line-height:1.5;color:#4a5160;padding-top:18px">Tu pourras changer d'avis quand tu veux, dans ton compte ou en bas de chaque email.</div>`],
   "Confirme ton adresse pour activer tes emails.", "Tu n'es pas à l'origine de cette demande ? Ignore cet email : tu ne recevras rien d'autre.");
+export const mailMotdepasse = (prenom, url) => page(
+  { jaune: esc(prenom) + ",", titre: "choisis un nouveau mot de passe.", texte: "Tu as demandé à changer le mot de passe de ton compte CapSup. Ce lien marche une seule fois, pendant une heure.", url, bouton: "Changer mon mot de passe" },
+  [titreMail("Tu n'as rien demandé ?", "Ignore cet email : ton mot de passe actuel reste le même et personne n'a accès à ton compte.")],
+  "Ton lien pour changer de mot de passe, valable une heure.", "Nous ne te demanderons jamais ton mot de passe par email.");
 export const mailDate = (prenom, d, url, pied) => page(
   { jaune: FRISE[d.n][0], titre: esc(d.titre), texte: `Salut ${esc(prenom)}, ${esc(d.texte.charAt(0).toLowerCase() + d.texte.slice(1))}`, url, bouton: "Ouvrir mon espace" },
   [titreMail("À faire maintenant") + etapes(d.faire), titreMail("Ton année Parcoursup") + frise(d.n)], d.texte, pied);
@@ -71,6 +80,15 @@ async function preparer(st, e) {
     await modifier(st, e.c, x => { x.confs = (x.confs || 0) + 1; });
     const j = await jetonEmail(st, e.c, c);
     return { to: c.email, sujet: "Confirme ton adresse pour recevoir les rappels CapSup", html: mailConfirmation(c.prenom, c.prefs || {}, lienPage(j, "ok")) };
+  }
+  if (e.k === "motdepasse") {
+    if (e.t && Date.now() - e.t > JOUR) return null; // demande trop ancienne (script Google arrêté)
+    const j = aleatoire(32), h = sha(j);
+    await st.setJSON("o/" + h, { c: e.c, uid: c.uid });
+    let ancien = null;
+    await modifier(st, e.c, x => { ancien = x.oubli && x.oubli.h; x.oubli = { h, exp: Date.now() + 3600e3 }; });
+    if (ancien) await st.delete("o/" + ancien);
+    return { to: c.email, sujet: "Ton nouveau mot de passe CapSup", html: mailMotdepasse(c.prenom, SITE + "/#mdp/" + j) };
   }
   const liste = e.k.startsWith("ps27-") ? "dates" : "nouveautes";
   if (!c.verifie || !(c.prefs[liste] && c.prefs[liste].on) || (c.envois || {})[e.k]) return null;
@@ -112,7 +130,7 @@ export async function aEnvoyer(st, max) {
   await st.setJSON("emails-actifs", { t: Date.now() });
   await programmer(st);
   const { blobs } = await st.list({ prefix: "q/" }), sortie = [];
-  for (const b of blobs.sort((x, y) => x.key.localeCompare(y.key))) { // confirmations d'abord (q/a-…)
+  for (const b of blobs.sort((x, y) => x.key.localeCompare(y.key))) { // mots de passe, puis confirmations, puis le reste
     if (sortie.length >= max) break;
     const e = await st.get(b.key, { type: "json" });
     if (!e) continue;
@@ -127,7 +145,7 @@ export async function echec(st, id, ref) {
   if (!/^q\/[ab]-[A-Za-z0-9_-]{5,160}$/.test(String(id)) || !ref || (ref.essais || 0) >= 2) return;
   const c = await st.get(String(ref.c), { type: "json" });
   if (!c || c.uid !== ref.uid) return;
-  if (ref.k !== "confirmation") await modifier(st, ref.c, x => { if (x.envois) delete x.envois[ref.k]; });
+  if (ref.k !== "confirmation" && ref.k !== "motdepasse") await modifier(st, ref.c, x => { if (x.envois) delete x.envois[ref.k]; });
   await st.setJSON(id, { c: ref.c, uid: ref.uid, k: String(ref.k), essais: (ref.essais || 0) + 1 });
 }
 export async function emailsActifs(st) {

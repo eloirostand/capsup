@@ -4,6 +4,7 @@
 // v/<uid>           suivi des vœux (statut, note, étapes, tâches, rappels)   p/<code>  lien de parrainage
 // l/<uid>           lettres et textes écrits par l'élève
 // k/<date>-<hasard> coût d'un bilan (montants seulement, rien de personnel)
+// o/<sha256 jeton>  lien « mot de passe oublié » (une heure, une seule fois)
 // r/<sha256 réf.>   référence jointe au formulaire du bilan (rattache le bilan envoyé au compte connecté)
 import { createHash, randomBytes, scrypt as _scrypt, timingSafeEqual } from "node:crypto";
 import { inflateRawSync } from "node:zlib";

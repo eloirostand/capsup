@@ -14,6 +14,10 @@ else document.documentElement.classList.add("cs-icones");
 
   function vierge() { return { f: {}, t: {}, k: {}, p: [] }; }
   var U = null, favs = locaux(), bilans = [], suivi = vierge(), lettres = {}, P = null, pret = !lire(LS.on), pre = {}, vue = null, nav = null, refus = {};
+  // Lien « mot de passe oublié » reçu par email (/#mdp/…) : le jeton est retiré de l'adresse avant toute mesure d'audience
+  var jetonMdp = null;
+  function lienMdp() { var m = location.hash.match(/^#mdp\/([A-Za-z0-9_-]{40,60})$/); if (!m) return; jetonMdp = m[1]; location.replace("#compte"); if (vue) dessiner(); }
+  lienMdp(); window.addEventListener("hashchange", lienMdp);
   var doux = function () { return window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches; };
   function dire() { window.dispatchEvent(new Event("cs-compte")); }
 
@@ -199,7 +203,7 @@ else document.documentElement.classList.add("cs-icones");
   })();
 
   /* ---------- entrée ---------- */
-  function dessiner() { if (!vue) return; if (!pret) return pose(h("div", { cls: "cpt-att" }, h("span", { cls: "cpt-rond" }), "Ouverture de ton espace…")); U ? espace() : accueil(); }
+  function dessiner() { if (!vue) return; if (jetonMdp) { if (!vue.querySelector("#cpt-mdp")) nouveauMdp(); return; } if (!pret) return pose(h("div", { cls: "cpt-att" }, h("span", { cls: "cpt-rond" }), "Ouverture de ton espace…")); U ? espace() : accueil(); }
   function accueil() {
     if (!vue) return;
     if (pre.email || pre.prenom || pre.direct) return pre.login ? connecter() : inscrire();
@@ -250,7 +254,7 @@ else document.documentElement.classList.add("cs-icones");
           if (err) throw new Error(err);
           if (!dern) return aller(n + 1, 1);
           return api("inscription", { prenom: d.prenom, email: d.email, motdepasse: d.motdepasse, accord: d.accord, prefs: { dates: d.dates, nouveautes: d.nouveautes }, favoris: locaux(), parrain: ami() })
-            .then(function (j) { pre = {}; try { sessionStorage.removeItem(LS.ami); } catch (e) {} charger(j); mesurer("compte-cree"); deposerAttente(); reussite("Bienvenue, " + j.compte.prenom + " !", function () { secours(j.code, true); }); });
+            .then(function (j) { pre = {}; try { sessionStorage.removeItem(LS.ami); } catch (e) {} charger(j); mesurer("compte-cree"); deposerAttente(); reussite("Bienvenue, " + j.compte.prenom + " !", espace); });
         }).catch(function (x) { delete f.dataset.o; occupe(f, false); secouer(f, x.message); });
       } } },
         h("h1", { cls: "cpt-q" }, typeof E.t === "function" ? E.t() : E.t), h("p", { cls: "cpt-sous" }, E.s), E.c(), h("p", { cls: "cpt-err", id: "cpt-err", role: "alert" }),
@@ -275,14 +279,29 @@ else document.documentElement.classList.add("cs-icones");
     pre = {};
     formulaire({ t: "Content de te revoir", s: "Connecte-toi pour retrouver ton espace.", b: "Me connecter", retour: accueil,
       champs: [champ({ name: "email", type: "email", autocomplete: "username", placeholder: "Adresse email", "aria-label": "Adresse email" }), champ({ name: "mdp", type: "password", autocomplete: "current-password", placeholder: "Mot de passe", "aria-label": "Mot de passe" })],
-      bas: h("p", { cls: "cpt-alt" }, h("button", { type: "button", on: { click: oubli } }, "Mot de passe oublié ?"), " · ", h("button", { type: "button", on: { click: inscrire } }, "Créer un compte")),
+      bas: h("p", { cls: "cpt-alt" }, h("button", { type: "button", on: { click: function () { oubli(vue.querySelector("#cpt-email").value); } } }, "Mot de passe oublié ?"), " · ", h("button", { type: "button", on: { click: inscrire } }, "Créer un compte")),
       envoi: function (f) { return api("connexion", { email: f.email.value, motdepasse: f.mdp.value, favoris: locaux() }).then(function (j) { charger(j); deposerAttente(); reussite("Salut " + j.compte.prenom + " !", espace); }); } });
   }
-  function oubli() {
-    formulaire({ t: "Nouveau mot de passe", s: "Saisis le code de secours que tu as gardé en créant ton compte.", b: "Valider", retour: connecter,
-      champs: [champ({ name: "email", type: "email", autocomplete: "username", placeholder: "Adresse email", "aria-label": "Adresse email" }), champ({ name: "code", type: "text", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", placeholder: "XXXX-XXXX-XXXX-XXXX", "aria-label": "Code de secours" }), champ({ name: "mdp", type: "password", autocomplete: "new-password", placeholder: "Nouveau mot de passe (8 caractères min.)", "aria-label": "Nouveau mot de passe" })],
-      bas: h("p", { cls: "cpt-alt" }, "Code perdu ? Écris-nous depuis l'adresse de ton compte à contact@capsup.org."),
-      envoi: function (f) { return api("secours", { email: f.email.value, code: f.code.value, motdepasse: f.mdp.value }).then(function (j) { charger(j); reussite("Mot de passe changé", function () { secours(j.code, false); }); }); } });
+  function oubli(email) {
+    formulaire({ t: "Mot de passe oublié ?", s: "Donne l'adresse de ton compte : nous t'envoyons un lien pour en choisir un nouveau.", b: "Recevoir le lien", retour: connecter,
+      champs: [champ({ name: "email", type: "email", maxlength: 160, autocomplete: "username", inputmode: "email", placeholder: "Adresse email", "aria-label": "Adresse email", value: email || "" })],
+      envoi: function (f) { var m = f.email.value.trim(); return api("oubli", { email: m }).then(function () { lienEnvoye(m); }); } });
+  }
+  function lienEnvoye(email) {
+    var re = btn("Renvoyer l'email", function () { re.disabled = true; api("oubli", { email: email }).then(function () { bulle("C'est noté : un nouvel email part au plus toutes les 2 minutes"); }, function (x) { bulle(x.message); }).then(function () { re.disabled = false; }); }, "cpt-s", "mark_email_unread");
+    pose(cadre(h("div", { cls: "cpt-ecran cpt-g cpt-dd" }, h("span", { cls: "cpt-cle" }, ic("mark_email_unread")), h("h1", { cls: "cpt-q" }, "Regarde tes emails"),
+      h("p", { cls: "cpt-sous" }, "Si un compte existe avec ", h("strong", null, email), ", le lien arrive en une dizaine de minutes. Il marche une seule fois, pendant une heure."),
+      h("p", { cls: "cpt-sous" }, "Rien reçu ? Regarde tes spams et vérifie l'adresse."),
+      btn("Retour à la connexion", connecter, "cpt-p", "login"), re)));
+  }
+  function nouveauMdp() {
+    formulaire({ t: "Choisis un nouveau mot de passe", s: "8 caractères minimum. Tes autres appareils seront déconnectés.", b: "Enregistrer", retour: function () { jetonMdp = null; dessiner(); },
+      champs: [champ({ name: "mdp", type: "password", maxlength: 200, autocomplete: "new-password", placeholder: "Nouveau mot de passe", "aria-label": "Nouveau mot de passe" })],
+      bas: h("p", { cls: "cpt-alt" }, h("button", { type: "button", on: { click: function () { jetonMdp = null; oubli(U ? U.email : ""); } } }, "Demander un nouveau lien")),
+      envoi: function (f) {
+        if (f.mdp.value.length < 8) return Promise.reject(new Error("Ton mot de passe doit faire au moins 8 caractères."));
+        return api("nouveau-mdp", { jeton: jetonMdp, motdepasse: f.mdp.value }).then(function (j) { jetonMdp = null; pre = {}; charger(j); deposerAttente(); reussite("Mot de passe changé", espace); });
+      } });
   }
 
   /* ---------- animation de réussite ---------- */
@@ -290,16 +309,6 @@ else document.documentElement.classList.add("cs-icones");
     var o = h("div", { cls: "cpt-fx", role: "status" }, h("div", { cls: "cpt-fx-c" }, svg('<svg viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg>', "cpt-fx-r"), h("p", null, txt)));
     if (!doux()) { var co = ["#3b52d9", "#e07a12", "#FFB020", "#4f46e5", "#22a06b"], r = o.querySelector(".cpt-fx-r"); for (var i = 0; i < 26; i++) { var a = i / 26 * 6.283, l = 110 + (i * 37 % 90); r.appendChild(h("i", { style: "--x:" + Math.round(Math.cos(a) * l) + "px;--y:" + Math.round(Math.sin(a) * l) + "px;--r:" + (i * 83 % 360) + "deg;background:" + co[i % 5] })); } }
     document.body.appendChild(o); setTimeout(function () { if (vue) suite(); }, 750); setTimeout(function () { o.remove(); }, 1500);
-  }
-  function secours(code, neuf) {
-    var ok = false, t = "CapSup — code de secours\nCompte : " + U.email + "\nCode : " + code + "\n\nCe code permet de choisir un nouveau mot de passe sur capsup.org (Mon compte > Mot de passe oublié). Garde-le pour toi.";
-    var suite = btn("Accéder à mon espace", function () { ok ? espace() : (suite.lastChild.textContent = "Continuer sans le garder", ok = true); }, "cpt-p");
-    function garde(b, m) { ok = true; b.lastChild.textContent = m; suite.lastChild.textContent = "Accéder à mon espace"; }
-    var cp = btn("Copier", function () { (navigator.clipboard ? navigator.clipboard.writeText(code) : Promise.reject()).then(function () { garde(cp, "Copié"); }, function () { cp.lastChild.textContent = "Note-le à la main"; }); }, "cpt-s", "content_copy");
-    var dl = btn("Télécharger", function () { var a = h("a", { href: URL.createObjectURL(new Blob([t], { type: "text/plain" })), download: "capsup-code-de-secours.txt" }); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000); garde(dl, "Téléchargé"); }, "cpt-s", "download");
-    pose(cadre(h("div", { cls: "cpt-ecran cpt-g cpt-dd" }, h("span", { cls: "cpt-cle" }, ic("key")), h("h1", { cls: "cpt-q" }, "Garde ce code de secours"),
-      h("p", { cls: "cpt-sous" }, (neuf ? "" : "L'ancien code ne marche plus. ") + "C'est lui qui te permettra de changer ton mot de passe si tu l'oublies. Il ne sera plus affiché."),
-      h("div", { cls: "cpt-code" }, code.split("-").map(function (x, i) { return h("span", { style: "--i:" + i }, x); })), h("div", { cls: "cpt-duo" }, cp, dl), suite)));
   }
 
   /* ---------- plan Parcoursup (fichier chargé à la demande) ---------- */
@@ -455,7 +464,7 @@ else document.documentElement.classList.add("cs-icones");
   function pReglages() {
     return h("div", { cls: "cpt-deux cpt-regl" },
       mini("Mon profil", [h("p", null, U.email), champ({ name: "prenom", type: "text", value: U.prenom, maxlength: 40, "aria-label": "Prénom" })], "Enregistrer", function (f) { return api("profil", { prenom: f.prenom.value }).then(function (j) { U.prenom = j.prenom; dire(); espace(); bulle("Prénom enregistré"); }); }),
-      mini("Mot de passe", [champ({ name: "ancien", type: "password", autocomplete: "current-password", placeholder: "Mot de passe actuel", "aria-label": "Mot de passe actuel" }), champ({ name: "nouveau", type: "password", autocomplete: "new-password", placeholder: "Nouveau mot de passe", "aria-label": "Nouveau mot de passe" })], "Changer", function (f, el) { return api("motdepasse", { ancien: f.ancien.value, nouveau: f.nouveau.value }).then(function () { el.reset(); bulle("Mot de passe changé"); }); }),
+      mini("Mot de passe", [champ({ name: "ancien", type: "password", autocomplete: "current-password", placeholder: "Mot de passe actuel", "aria-label": "Mot de passe actuel" }), champ({ name: "nouveau", type: "password", autocomplete: "new-password", placeholder: "Nouveau mot de passe", "aria-label": "Nouveau mot de passe" }), h("button", { type: "button", cls: "cpt-lien", on: { click: function () { api("oubli", { email: U.email }).then(function () { bulle("Un lien part vers " + U.email); }, function (x) { bulle(x.message); }); } } }, "Mot de passe actuel oublié ?")], "Changer", function (f, el) { return api("motdepasse", { ancien: f.ancien.value, nouveau: f.nouveau.value }).then(function () { el.reset(); bulle("Mot de passe changé"); }); }),
       h("section", { cls: "cpt-bloc" }, h("h2", null, "Mes données"), h("p", null, "Télécharge tout ce que contient ton compte, ou déconnecte cet appareil."), h("div", { cls: "cpt-duo" }, btn("Télécharger", function () { api("lettres").then(function (j) { var a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify({ compte: U, favoris: favs, suivi: suivi, lettres: j.lettres, bilans: bilans }, null, 2)], { type: "application/json" })), download: "capsup-mes-donnees.json" }); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000); }, function (e) { bulle(e.message); }); }, "cpt-s", "download"), btn("Me déconnecter", function () { api("deconnexion").then(function () { onglet = "favoris"; try { Object.keys(sessionStorage).forEach(function (k) { if (k.indexOf("cs_brouillon_") === 0) sessionStorage.removeItem(k); }); } catch (e) {} fermer(); }, function (e) { bulle(e.message); }); }, "cpt-s", "logout"))),
       mini("Supprimer mon compte", [h("p", null, "Tes favoris, tes notes, tes tâches, tes lettres, tes bilans et tes abonnements seront effacés définitivement."), champ({ name: "mdp", type: "password", autocomplete: "current-password", placeholder: "Mot de passe pour confirmer", "aria-label": "Mot de passe pour confirmer" })], "Supprimer définitivement", function (f) { return api("supprimer", { motdepasse: f.mdp.value }).then(function () { onglet = "favoris"; fermer(); bulle("Compte supprimé"); }); }, "cpt-zd"));
   }
