@@ -53,8 +53,8 @@ else document.documentElement.classList.add("cs-icones");
     },
     apres: function (raw) { try { sessionStorage.setItem(LS.raw, raw); } catch (e) {} },
     // Barre du haut : ouvre tout de suite la création du compte, ou la connexion
-    ouvrir: function (login) {
-      if (!U) mesurer(login ? "connexion-ouverte" : "invitation-acceptee", { ou: "barre" });
+    ouvrir: function (login, ou) {
+      if (!U) mesurer(login ? "connexion-ouverte" : "invitation-acceptee", { ou: ou || "barre" });
       if (U || !vue) return versCompte("", login);
       pre = login ? { direct: 1, login: 1 } : { direct: 1 }; dessiner(); window.scrollTo({ top: 0, behavior: "instant" });
     },
@@ -64,7 +64,6 @@ else document.documentElement.classList.add("cs-icones");
       vue = el; nav = n; var o = document.querySelector(".cs-bulle"); if (o) o.remove(); dessiner();
       return function () { if (P) P.quitter(); if (vue === el) vue = null; };
     },
-    vitrine: vitrine,
     vitrineBilan: vitrineBilan,
     garderBilan: garderBilan,
     // Bouton « garder mon bilan » de l'email (/?garder=1#bilan/…) : création du compte, ou simple lecture si l'élève est connecté
@@ -132,18 +131,6 @@ else document.documentElement.classList.add("cs-icones");
   function deg(t) { var i = t.lastIndexOf(" "); return [t.slice(0, i + 1), h("span", { cls: "cs-deg" }, t.slice(i + 1))]; }
   function versCompte(p, login) { pre = login ? { direct: 1, login: 1 } : p ? { prenom: p } : { direct: 1 }; if (location.pathname === "/") { location.hash = "compte"; setTimeout(function () { window.scrollTo({ top: 0, behavior: "instant" }); }, 60); } else { try { sessionStorage.setItem("cs_pre", JSON.stringify(pre)); } catch (e) {} location.href = "/#compte"; } }
   try { pre = JSON.parse(sessionStorage.getItem("cs_pre") || "{}"); sessionStorage.removeItem("cs_pre"); } catch (e) {}
-
-  function vitrine(el) {
-    function f() {
-      if (U || lire(LS.on)) return el.replaceChildren();
-      if (el.firstChild) return;
-      el.replaceChildren(h("section", { cls: "inv-v", "aria-labelledby": "inv-v-t" }, h("div", { cls: "inv-v-c" }, apercu(), h("div", { cls: "inv-v-t" },
-        h("p", { cls: "inv-sur" }, "Nouveau"), h("h2", { id: "inv-v-t" }, deg("Ton espace CapSup")), h("p", { cls: "inv-so" }, "Un compte gratuit pour préparer Parcoursup, de la première idée à la confirmation de tes vœux."), atouts(6),
-        h("div", { cls: "inv-ac" }, btn("Créer mon compte", function () { mesurer("invitation-acceptee", { ou: "accueil" }); versCompte(); }, "cpt-p", "person_add"), h("button", { type: "button", cls: "inv-lien", on: { click: function () { versCompte("", true); } } }, "J'ai déjà un compte"))))));
-    }
-    f(); window.addEventListener("cs-compte", f);
-    return function () { window.removeEventListener("cs-compte", f); };
-  }
 
   /* ---------- page du bilan : le garder dans un compte ---------- */
   function garderBilan(raw, p, ou, login) { C.apres(raw); mesurer("invitation-acceptee", { ou: ou }); versCompte(p, login); }
