@@ -159,4 +159,15 @@ export async function abonnes(st, liste) {
       if (c && c.verifie && c.prefs && c.prefs[liste] && c.prefs[liste].on) l.push(c);
   return { l, total: blobs.length };
 }
+// Chiffres de la page privée : des totaux seulement, aucun nom ni adresse.
+export async function chiffres(st) {
+  const [cs, bs, fs, q, actif] = await Promise.all([st.list({ prefix: "c/" }), st.list({ prefix: "b/" }), st.list({ prefix: "f/" }), st.list({ prefix: "q/" }), st.get("emails-actifs", { type: "json" })]);
+  const l = [], uids = b => new Set(b.blobs.map(x => x.key.split("/")[1])).size;
+  for (let i = 0; i < cs.blobs.length; i += 25) l.push(...(await Promise.all(cs.blobs.slice(i, i + 25).map(b => st.get(b.key, { type: "json" })))).filter(Boolean));
+  const depuis = j => l.filter(c => Date.now() - new Date(c.cree) < j * JOUR).length, veut = (c, k) => !!(c.prefs && c.prefs[k] && c.prefs[k].on);
+  return { comptes: l.length, jour: depuis(1), semaine: depuis(7), mois: depuis(30), amis: l.reduce((t, c) => t + (c.amis || 0), 0),
+    dates: l.filter(c => c.verifie && veut(c, "dates")).length, nouveautes: l.filter(c => c.verifie && veut(c, "nouveautes")).length,
+    attente: l.filter(c => !c.verifie && (veut(c, "dates") || veut(c, "nouveautes"))).length,
+    bilans: bs.blobs.length, avecBilan: uids(bs), favoris: fs.blobs.length, avecFavori: uids(fs), file: q.blobs.length, script: actif ? actif.t : 0 };
+}
 export { magasin, DATES };
