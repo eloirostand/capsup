@@ -2,7 +2,7 @@
 // Appels : POST /api/compte, corps JSON { action, … }. Session dans un cookie illisible par les scripts de la page.
 // Les mots de passe ne sont jamais stockés en clair (scrypt). Mot de passe oublié : lien envoyé par email, valable une fois pendant une heure.
 import { magasin, sha, aleatoire, normEmail, cleCompte, hacher, verifier, ajouterBilan, modifier, JOUR } from "../lib/comptes.mjs";
-import { demanderConfirmation, demanderMotdepasse, emailsActifs } from "../lib/emails.mjs";
+import { demanderConfirmation, demanderMotdepasse, annulerAvis, emailsActifs } from "../lib/emails.mjs";
 import { adresseRefusee } from "./verifier-email.mjs";
 
 export const config = {
@@ -281,6 +281,7 @@ const PRIVEES = {
     if (c.lien) await st.delete("m/" + sha(c.lien));
     await st.delete("q/a-conf-" + c.uid);
     await st.delete("q/a-0mdp-" + c.uid);
+    await annulerAvis(st, c.email);
     if (c.oubli) await st.delete("o/" + c.oubli.h);
     await st.delete(cle); // les sessions et références restantes deviennent inutilisables
     return rep({ ok: true }, 200, { "set-cookie": cookie("", 0) });

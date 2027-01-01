@@ -12,7 +12,8 @@
 //    (rien n'est envoyé à l'élève sans relecture) et prévient CapSup.
 import { createHash } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
-import { connectLambda, rattacherBilan, noterCout } from "../lib/comptes.mjs";
+import { connectLambda, rattacherBilan, noterCout, magasin } from "../lib/comptes.mjs";
+import { prevoirAvis, lienAvis } from "../lib/emails.mjs";
 import { adresseRefusee } from "./verifier-email.mjs";
 import { esc, FM, IMG, TBL, PLEIN, boutonMail, titreMail, carte, hero, enveloppe } from "../lib/gabarit.mjs";
 
@@ -728,7 +729,8 @@ export const handler = async (event) => {
           + ((bilan && bilan.sources_web) || []).length + " sources web).")
       + (ids_corriges.length ? " Identifiants corrigés automatiquement : " + ids_corriges.join(", ") + "." : "")
       + (chiffres_retires.length ? " Chiffres retirés des « autres pistes » faute de source citée : " + chiffres_retires.join(", ") + "." : "")
-      + " Relire aussi les affirmations sans chiffre (lieux, procédures), que le contrôle ne vérifie pas.",
+      + " Relire aussi les affirmations sans chiffre (lieux, procédures), que le contrôle ne vérifie pas."
+      + (lien && !envoyer ? " APRÈS AVOIR ENVOYÉ LE BILAN, programme la demande d'avis ici : " + lienAvis(email, prenom) : ""),
   };
   const r = await fetch(BILAN_SCRIPT_URL, { method: "POST", body: JSON.stringify(corps), redirect: "follow" });
   console.log("Bilan IA : script", r.status, (await r.text()).slice(0, 100));
@@ -736,6 +738,11 @@ export const handler = async (event) => {
   console.log("Bilan IA : coût total", cout.usd.toFixed(4), "$, correction", correction);
   try { connectLambda(event); await noterCout({ usd: +cout.usd.toFixed(4), appels: cout.appels, entree: cout.entree, lus: cout.lus, recherches: cout.recherches, correction, envoye: envoyer }); }
   catch (e) { console.log("Bilan IA : coût non enregistré", String(e && e.message || e)); }
+  // Bilan parti tout seul : demande d'avis prévue 3 jours plus tard.
+  if (envoyer && r.ok) {
+    try { connectLambda(event); console.log("Bilan IA : demande d'avis", await prevoirAvis(magasin(false), email, prenom) ? "prévue" : "déjà faite"); }
+    catch (e) { console.log("Bilan IA : demande d'avis non prévue", String(e && e.message || e)); }
+  }
   // Élève connecté au moment de l'envoi : le bilan est rangé dans son compte. Un bilan retenu pour relecture
   // n'y va pas : il sera enregistré quand l'élève ouvrira le lien reçu par email.
   if (envoyer && data && data.compte) {

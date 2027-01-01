@@ -2,9 +2,12 @@
 // Les emails partent du Gmail de CapSup : un script Google vient chercher les messages prêts sur /api/emails.
 // Personne ne reçoit ces emails sans avoir (1) coché la case, puis (2) confirmé son adresse (double accord).
 //   q/<id>  message en attente { c, uid, k, essais }      m/<sha jeton>  lien de confirmation / désabonnement { c, uid }
+//   q/c-avis-<moment>-<empreinte>  demande d'avis prévue 3 jours après un bilan { k, email, prenom, essais }
+//   av/<empreinte>/<date>  demande d'avis déjà prévue pour cette adresse (gardé 6 mois, sans l'adresse)
 //   n/<id>  email « nouveautés » écrit par Eloi            camp/<id>      campagne déjà mise en file
-import { magasin, sha, aleatoire, modifier, JOUR } from "./comptes.mjs";
-import { esc, FM, TBL, PLEIN, titreMail, carte, hero, enveloppe } from "./gabarit.mjs";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { magasin, sha, aleatoire, modifier, normEmail, JOUR } from "./comptes.mjs";
+import { esc, FM, IMG, TBL, PLEIN, boutonMail, titreMail, carte, hero, enveloppe } from "./gabarit.mjs";
 
 const SITE = "https://capsup.org";
 
@@ -46,6 +49,37 @@ export async function demanderMotdepasse(st, cle, c) {
   await st.setJSON("q/a-0mdp-" + c.uid, { c: cle, uid: c.uid, k: "motdepasse", essais: 0, t: Date.now() });
 }
 
+// Demande d'avis : une seule par adresse sur 6 mois, 3 jours après l'envoi du bilan, entre 9 h et 21 h.
+const empreinteAvis = email => sha("avis:" + normEmail(email)).slice(0, 32);
+export async function prevoirAvis(st, email, prenom) {
+  const h = empreinteAvis(email), limite = new Date(Date.now() - 180 * JOUR).toISOString().slice(0, 10);
+  const { blobs } = await st.list({ prefix: "av/" }), vieux = b => b.key.split("/")[2] < limite;
+  await Promise.all(blobs.filter(vieux).map(b => st.delete(b.key)));
+  if (blobs.some(b => b.key.startsWith(`av/${h}/`) && !vieux(b))) return false;
+  await st.setJSON(`av/${h}/${aujourdhui()}`, {});
+  await st.setJSON(`q/c-avis-${Date.now() + 3 * JOUR}-${h}`, { k: "avis", email: normEmail(email), prenom: String(prenom || "").trim().slice(0, 40), essais: 0 });
+  return true;
+}
+export async function annulerAvis(st, email) {
+  const h = empreinteAvis(email), { blobs } = await st.list({ prefix: "q/c-avis-" });
+  await Promise.all(blobs.filter(b => b.key.endsWith("-" + h)).map(b => st.delete(b.key)));
+}
+// Bilan relu puis envoyé à la main : lien chiffré joint à l'alerte « Bilan à relire », rien n'est stocké avant le clic.
+const cleAvis = () => Buffer.from(sha("lien-avis:" + process.env.BILAN_TOKEN), "hex");
+export function lienAvis(email, prenom) {
+  const iv = randomBytes(12), c = createCipheriv("aes-256-gcm", cleAvis(), iv);
+  const t = Buffer.concat([c.update(JSON.stringify({ e: email, p: prenom, t: Date.now() }), "utf8"), c.final()]);
+  return `${SITE}/api/emails?avis=` + Buffer.concat([iv, c.getAuthTag(), t]).toString("base64url");
+}
+export function lireLienAvis(j) {
+  try {
+    const b = Buffer.from(String(j), "base64url"), d = createDecipheriv("aes-256-gcm", cleAvis(), b.subarray(0, 12), { authTagLength: 16 });
+    d.setAuthTag(b.subarray(12, 28));
+    const x = JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString("utf8"));
+    return Date.now() - x.t < 30 * JOUR ? x : null;
+  } catch (e) { return null; }
+}
+
 // ---------- Mise en forme (le script Google retire les balises pour la version texte : pas de bloc <style> ici) ----------
 const PIED_CONTACT = "Une question ? Écris à contact@capsup.org.";
 const paragraphes = t => String(t || "").trim().split(/\n\s*\n/).map((p, i, l) => `<p style="${FM}font-size:16px;line-height:1.6;color:#3d4452;margin:0 0 ${i < l.length - 1 ? 14 : 0}px">${esc(p).replace(/\n/g, "<br>")}</p>`).join("");
@@ -68,11 +102,32 @@ export const mailDate = (prenom, d, url, pied) => page(
 export const mailNouveautes = (prenom, sujet, texte, url, pied) => page(
   { titre: esc(sujet), taille: 34, texte: `Salut ${esc(prenom)}, il y a du nouveau sur CapSup.`, url, bouton: "Voir sur CapSup" },
   [paragraphes(texte)], String(texte).slice(0, 110), pied);
+// Demande d'avis : une conversation sur fond jaune et cinq visages à toucher (pas de chemin ici).
+export const sujetAvis = prenom => prenom ? `${prenom}, ton bilan t'a aidé ?` : "Ton bilan t'a aidé ?";
+export function mailAvis(prenom) {
+  const url = n => `${SITE}/avis/?${n ? `note=${n}&` : ""}src=email-bilan`, nom = esc(prenom);
+  const visage = (n, t) => `<td width="20%" align="center" valign="top" style="padding:0 3px"><a href="${esc(url(n))}" style="display:block;text-decoration:none;${FM}font-size:17px;line-height:1.3;font-weight:bold;color:#2a3bb0"><img src="${IMG}avis-${n}.png" width="56" alt="" style="display:block;border:0;width:100%;max-width:56px;height:auto;margin:0 auto 8px">${n}</a> <div style="${FM}font-size:12px;line-height:1.3;color:#4a5160;padding-top:2px">${t}</div></td>`;
+  const point = (t, s, fond) => `<tr><td style="padding:0 0 10px">${PLEIN}><tr><td bgcolor="${fond}" style="background:${fond};border-radius:20px;padding:16px 20px;${FM}font-size:15px;line-height:1.5;color:#3d4452"><strong style="color:#1e232a">${t}</strong><br>${s}</td></tr></table></td></tr>`;
+  return enveloppe({
+    apercu: "Touche un visage, ajoute quelques mots : c'est tout.",
+    lignes: [
+      `<tr><td bgcolor="#ffc46b" style="background:#ffc46b;border-radius:30px;overflow:hidden">${PLEIN}><tr><td><img src="${IMG}avis.png" width="560" alt="CapSup : alors, ce bilan ?" style="display:block;border:0;width:100%;max-width:560px;height:auto;border-radius:30px 30px 0 0;${FM}font-size:20px;font-weight:bold;color:#141b33"></td></tr>
+<tr><td style="padding:10px 28px 32px"><div style="${FM}font-size:40px;line-height:1.08;font-weight:bold;letter-spacing:-1px;color:#141b33">${nom ? `<span style="color:#2a3bb0">${nom},</span><br>à` : "À"} toi la parole.</div>
+<div style="${FM}font-size:16px;line-height:1.55;color:#3a2c12;padding-top:14px">Tu as reçu ton bilan d'orientation CapSup. Dis-nous ce qui t'a aidé, et surtout ce qui t'a manqué.</div></td></tr></table></td></tr>`,
+      carte(`<div align="center">${titreMail("Ton bilan t'a-t-il aidé ?", "Touche un visage pour commencer.")}</div>
+${PLEIN} style="margin:22px 0 26px;table-layout:fixed"><tr>${[[1, "Pas du tout"], [2, "Un peu"], [3, "Moyen"], [4, "Oui"], [5, "Beaucoup"]].map(x => visage(...x)).join("")}</tr></table>
+${boutonMail(url(), "Écrire mon avis", "#3b52d9", "#ffffff")}`, ' align="center"', "30px 16px 32px"),
+      carte(`${titreMail("Ce que devient ton avis")}${PLEIN} style="margin:16px 0 0">${point("Nous le lisons", "Il nous sert à améliorer les prochains bilans.", "#eef0ff")}${point("Positif ou négatif, même règle", "Les deux sont publiés de la même façon.", "#fff3df")}${point("Ton email reste privé", "Il n'est jamais publié, et tu peux signer d'un pseudo.", "#e7f6ec")}</table>`, "", "30px 24px 20px"),
+    ],
+    pied: "Une erreur dans ton bilan, une question sur tes vœux ? Réponds simplement à cet email.<br>Tu reçois cet email car tu as demandé un bilan sur CapSup. Nous ne t'enverrons pas de relance.",
+  });
+}
 const lienPage = (j, l) => `${SITE}/api/emails?j=${j}&l=${l}`;
 const pied = (j, l, nom) => `Tu reçois cet email car tu as activé « ${nom} » dans ton compte.<br><a href="${lienPage(j, l)}" style="color:#6a7080">Ne plus recevoir ces emails</a>`;
 
 // Prépare le message d'une entrée de la file, ou null s'il ne doit plus partir.
 async function preparer(st, e) {
+  if (e.k === "avis") { const p = e.prenom && e.prenom.charAt(0).toUpperCase() + e.prenom.slice(1); return { to: e.email, sujet: sujetAvis(p), html: mailAvis(p) }; }
   const c = await st.get(e.c, { type: "json" });
   if (!c || c.uid !== e.uid) return null;
   if (e.k === "confirmation") {
@@ -129,7 +184,8 @@ async function programmer(st) {
 export async function aEnvoyer(st, max) {
   await st.setJSON("emails-actifs", { t: Date.now() });
   await programmer(st);
-  const { blobs } = await st.list({ prefix: "q/" }), sortie = [];
+  const h = heure(), sortie = [];
+  const blobs = (await st.list({ prefix: "q/" })).blobs.filter(b => !b.key.startsWith("q/c-avis-") || (h >= 9 && h < 21 && +b.key.split("-")[2] <= Date.now()));
   for (const b of blobs.sort((x, y) => x.key.localeCompare(y.key))) { // mots de passe, puis confirmations, puis le reste
     if (sortie.length >= max) break;
     const e = await st.get(b.key, { type: "json" });
@@ -142,7 +198,8 @@ export async function aEnvoyer(st, max) {
 }
 // Un envoi refusé par Gmail est remis en file, 3 essais au plus.
 export async function echec(st, id, ref) {
-  if (!/^q\/[ab]-[A-Za-z0-9_-]{5,160}$/.test(String(id)) || !ref || (ref.essais || 0) >= 2) return;
+  if (!/^q\/[abc]-[A-Za-z0-9_-]{5,160}$/.test(String(id)) || !ref || (ref.essais || 0) >= 2) return;
+  if (ref.k === "avis") { if (String(id).startsWith("q/c-avis-")) await st.setJSON(id, { k: "avis", email: String(ref.email), prenom: String(ref.prenom || ""), essais: (ref.essais || 0) + 1 }); return; }
   const c = await st.get(String(ref.c), { type: "json" });
   if (!c || c.uid !== ref.uid) return;
   if (ref.k !== "confirmation" && ref.k !== "motdepasse") await modifier(st, ref.c, x => { if (x.envois) delete x.envois[ref.k]; });
@@ -168,6 +225,6 @@ export async function chiffres(st) {
   return { comptes: l.length, jour: depuis(1), semaine: depuis(7), mois: depuis(30), amis: l.reduce((t, c) => t + (c.amis || 0), 0),
     dates: l.filter(c => c.verifie && veut(c, "dates")).length, nouveautes: l.filter(c => c.verifie && veut(c, "nouveautes")).length,
     attente: l.filter(c => !c.verifie && (veut(c, "dates") || veut(c, "nouveautes"))).length,
-    bilans: bs.blobs.length, avecBilan: uids(bs), favoris: fs.blobs.length, avecFavori: uids(fs), file: q.blobs.length, script: actif ? actif.t : 0 };
+    bilans: bs.blobs.length, avecBilan: uids(bs), favoris: fs.blobs.length, avecFavori: uids(fs), file: q.blobs.filter(b => !b.key.startsWith("q/c-")).length, avis: q.blobs.filter(b => b.key.startsWith("q/c-")).length, script: actif ? actif.t : 0 };
 }
 export { magasin, DATES };

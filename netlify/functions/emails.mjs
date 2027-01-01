@@ -1,9 +1,10 @@
 // CapSup — /api/emails
 // POST { phrase, action: "a-envoyer" | "echecs" } : appelé par le script Google du Gmail de CapSup (phrase = BILAN_TOKEN).
+// GET  ?avis=<jeton chiffré> : bouton « programmer la demande d'avis », ouvert par Eloi depuis l'alerte « Bilan à relire ».
 // GET  ?j=<jeton>&l=ok|dates|nouveautes : page « confirmer mon adresse » ou « me désabonner » ouverte depuis un email.
 import { timingSafeEqual } from "node:crypto";
 import { magasin, sha, modifier } from "../lib/comptes.mjs";
-import { aEnvoyer, echec } from "../lib/emails.mjs";
+import { aEnvoyer, echec, prevoirAvis, lireLienAvis } from "../lib/emails.mjs";
 
 export const config = { path: "/api/emails", method: ["GET", "POST"], rateLimit: { windowLimit: 60, windowSize: 60, aggregateBy: ["ip", "domain"] } };
 
@@ -33,6 +34,12 @@ export default async (req) => {
     }
     // Liens des emails : un bouton à toucher, pour qu'un antivirus qui ouvre les liens ne valide rien à la place de l'élève
     const f = req.method === "POST" ? new URLSearchParams(await req.text()) : u.searchParams;
+    if (f.has("avis")) {
+      const x = process.env.BILAN_TOKEN ? lireLienAvis(f.get("avis")) : null, accueil = '<a class="b" href="/.netlify/functions/abonnes">Page Emails CapSup</a>';
+      if (!x) return page("Lien non reconnu", "Ce lien n'est plus valable : il fonctionne pendant 30 jours.", accueil, 404);
+      if (req.method === "GET") return page("Demander un avis", "À toucher seulement après avoir envoyé le bilan. La demande d'avis partira toute seule dans 3 jours.", `<form method="post"><input type="hidden" name="avis" value="${String(f.get("avis")).replace(/[^A-Za-z0-9_-]/g, "")}"><button>Programmer la demande d'avis</button></form>`);
+      return await prevoirAvis(st, x.e, x.p) ? page("C'est programmé", "L'élève recevra la demande d'avis dans 3 jours.", accueil) : page("Déjà fait", "Une demande d'avis a déjà été prévue ou envoyée à cette adresse.", accueil);
+    }
     const j = String(f.get("j") || ""), l = Object.hasOwn(TEXTES, f.get("l") || "") ? f.get("l") : "", T = TEXTES[l];
     const m = l && /^[A-Za-z0-9_-]{20,60}$/.test(j) ? await st.get("m/" + sha(j), { type: "json" }) : null;
     const c = m && await st.get(m.c, { type: "json" });

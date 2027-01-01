@@ -4,7 +4,7 @@
 // Seules les personnes ayant coché la case ET confirmé leur adresse sont concernées.
 import { timingSafeEqual } from "node:crypto";
 import { sha, couts } from "../lib/comptes.mjs";
-import { magasin, abonnes, emailsActifs, chiffres, DATES, mailConfirmation, mailMotdepasse, mailDate, mailNouveautes } from "../lib/emails.mjs";
+import { magasin, abonnes, emailsActifs, chiffres, DATES, mailConfirmation, mailMotdepasse, mailDate, mailNouveautes, mailAvis } from "../lib/emails.mjs";
 
 const NOMS = { dates: "Dates clés Parcoursup", nouveautes: "Nouveautés CapSup" };
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -23,6 +23,7 @@ const PIED = "Lien de désabonnement ajouté ici.", ICI = "https://capsup.org/",
 const AUTO = {
   confirmation: ["Confirme ton adresse pour recevoir les rappels CapSup", "Dès qu'un élève active un abonnement", () => mailConfirmation("Léa", { dates: on, nouveautes: on }, ICI)],
   motdepasse: ["Ton nouveau mot de passe CapSup", "Quand un élève touche « Mot de passe oublié ? »", () => mailMotdepasse("Léa", ICI)],
+  avis: ["Léa, ton bilan t'a aidé ?", "Trois jours après l'envoi du bilan, une seule fois", () => mailAvis("Léa")],
   ...Object.fromEntries(DATES.map(d => [d.id, [d.sujet, "Le " + jourFr(d.du) + ", aux abonnés « Dates clés Parcoursup »", () => mailDate("Léa", d, ICI, PIED)]])),
   nouveautes: ["L'objet que tu écris", "Quand tu l'envoies, aux abonnés « Nouveautés CapSup »", () => mailNouveautes("Léa", "L'objet que tu écris", "Ton texte apparaît ici.\n\nTu l'écris dans la rubrique « Écrire aux abonnés ».", ICI, PIED)],
 };
@@ -59,7 +60,7 @@ export default async (req) => {
     return page(`<p><a href="?">Retour</a></p><h2>Comptes</h2><div class="g">${t(c.comptes, "compte" + s(c.comptes) + " au total")}${t(c.jour, "en 24 heures")}${t(c.semaine, "en 7 jours")}${t(c.mois, "en 30 jours")}</div>
 <h2>Abonnés aux emails</h2><div class="g">${t(c.dates, "Dates clés Parcoursup", "adresse confirmée")}${t(c.nouveautes, "Nouveautés CapSup", "adresse confirmée")}${t(c.attente, "en attente", "case cochée, adresse pas encore confirmée")}</div>
 <h2>Utilisation</h2><div class="g">${t(c.bilans, "bilan" + s(c.bilans) + " gardé" + s(c.bilans), "dans " + c.avecBilan + " compte" + s(c.avecBilan))}${t(c.favoris, "favori" + s(c.favoris), "dans " + c.avecFavori + " compte" + s(c.avecFavori))}${t(c.amis, "inscription" + s(c.amis) + " par un lien d'ami")}</div>
-<h2>Envoi des emails</h2><div class="m">${c.script ? "Dernier passage du script Google : " + new Date(c.script).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "long", timeStyle: "short" }) + "." + (Date.now() - c.script > 3600e3 ? " <strong>Attention :</strong> il passe normalement toutes les 10 minutes." : "") : "<strong>Le script Google n'est jamais passé.</strong>"}<br>${c.file} email${s(c.file)} en attente d'envoi.</div>`);
+<h2>Envoi des emails</h2><div class="m">${c.script ? "Dernier passage du script Google : " + new Date(c.script).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "long", timeStyle: "short" }) + "." + (Date.now() - c.script > 3600e3 ? " <strong>Attention :</strong> il passe normalement toutes les 10 minutes." : "") : "<strong>Le script Google n'est jamais passé.</strong>"}<br>${c.file} email${s(c.file)} en attente d'envoi.<br>${c.avis} demande${s(c.avis)} d'avis programmée${s(c.avis)}.</div>`);
   }
   if (a === "couts") {
     const l = await couts(st), $ = n => n.toFixed(3).replace(".", ",") + " $", corr = l.filter(x => x.correction !== "aucune").length;
