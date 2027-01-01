@@ -1,5 +1,5 @@
 /* CapSup v111 — aide pas à pas pour écrire une lettre de motivation ou un texte « Activités et centres d'intérêt ».
-   Utilisée par les guides publics (guides-1260.js) et par l'atelier du compte (plan-1260.js).
+   Utilisée par les guides publics (guides-1262.js) et par l'atelier du compte (plan-1260.js).
    Tout est écrit par l'élève : cette aide pose des questions, rappelle ses notes et relit. Elle ne rédige rien.
    Règles : fiches élève Parcoursup « Rédiger une lettre de motivation » et « Activités et centres d'intérêt », FAQ « Compléter son dossier ».
    Les longueurs conseillées par partie sont des repères CapSup, pas des règles officielles. */

@@ -17,8 +17,18 @@
   }
 
   /* compte ouvert : l'initiale remplace l'icône, comme sur le reste du site */
-  var c = $(".cs-navc");
-  function compte() { var u = window.csCompte && window.csCompte.compte(); if (c && u && u.prenom) { c.textContent = u.prenom.slice(0, 1).toUpperCase(); c.classList.add("cs-navc-on"); } }
+  var garde = false; try { garde = !!localStorage.getItem("cs_compte"); } catch (e) {}
+  function compte() {
+    var u = window.csCompte && window.csCompte.compte(), c = $(".cs-navc");
+    if (!c && (garde || u)) {
+      c = el("a", "cs-navc"); c.href = "/#compte"; c.title = "Mon compte"; c.setAttribute("aria-label", "Mon compte");
+      var i = el("span", "material-symbols-outlined text-[18px]", "person"); i.setAttribute("aria-hidden", "true"); c.appendChild(i);
+      var l = $(".g-top-d .cs-navl"); if (l) l.style.display = "none"; $(".g-top-d .cs-navi").replaceWith(c);
+      var a = el("a", "g-nav-a", "Mon compte"); a.href = "/#compte"; $(".cs-menuc").replaceWith(a);
+    }
+    if (c && u && u.prenom) { c.textContent = u.prenom.slice(0, 1).toUpperCase(); c.classList.add("cs-navc-on"); }
+  }
+  $$("[data-compte]").forEach(function (a) { a.addEventListener("click", function (e) { if (window.csCompte && !e.metaKey && !e.ctrlKey) { e.preventDefault(); window.csCompte.ouvrir(a.dataset.compte === "connexion"); } }); });
   window.addEventListener("cs-compte", compte); compte();
 
   /* sommaire : la partie lue */

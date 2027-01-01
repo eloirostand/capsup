@@ -48,6 +48,12 @@ else document.documentElement.classList.add("cs-icones");
       return api("bilan-ajouter", { raw: raw }).then(charger, function (e) { bulle(e.message); });
     },
     apres: function (raw) { try { sessionStorage.setItem(LS.raw, raw); } catch (e) {} },
+    // Barre du haut : ouvre tout de suite la création du compte, ou la connexion
+    ouvrir: function (login) {
+      if (!U) mesurer(login ? "connexion-ouverte" : "invitation-acceptee", { ou: "barre" });
+      if (U || !vue) return versCompte("", login);
+      pre = login ? { direct: 1, login: 1 } : { direct: 1 }; dessiner(); window.scrollTo({ top: 0, behavior: "instant" });
+    },
     preremplir: function (p, m) { pre = { prenom: p || "", email: m || "" }; },
     reference: function () { return U ? api("bilan-reference").then(function (j) { return j.ref; }, function () { return ""; }) : Promise.resolve(""); },
     monter: function (el, n) {

@@ -1508,3 +1508,19 @@ section.inv-bil{padding:1.2rem 0 1.6rem}.inv-bil h2{font-size:1.8rem;text-wrap:b
 .inv-bil .inv-at{grid-template-columns:1fr;gap:.75rem}.inv-bil .inv-fl{position:relative;right:auto;bottom:auto;justify-self:end;margin:-1rem -.4rem 0 0}.inv-bil .inv-v-c>.inv-ap{padding-bottom:2.4rem}
 .inv-bil .inv-ap,.inv-bil .inv-c{grid-template-columns:minmax(0,1fr)}.inv-bil .inv-ap>*,.inv-bil .inv-l{min-width:0}.inv-bil .inv-c{justify-self:center}.inv-bil .inv-l div span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:820px){.inv-bil .inv-v-c{grid-template-columns:minmax(0,1fr)}}
+
+/* ===== v116 — « Créer un compte » et « Se connecter » dans la barre du haut ===== */
+.cs-navi,.cs-navl{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;flex:none;height:38px;border-radius:999px;font:600 .875rem/1 "Plus Jakarta Sans",sans-serif;white-space:nowrap;cursor:pointer;transition:background .2s,color .2s,border-color .2s}
+.cs-navi,.g .cs-navi{padding:0 1.05rem 0 .85rem;background:#eef0ff;color:#2a3bb0;border:1.5px solid #3b52d9}.cs-navi:hover,.g .cs-navi:hover{background:#3b52d9;color:#fff}.cs-navi .material-symbols-outlined{font-size:19px}
+.cs-navl,.g .cs-navl{padding:0 .35rem;color:#2a3bb0}.cs-navl:hover{text-decoration:underline;text-underline-offset:4px}
+.cs-navi:focus-visible,.cs-navl:focus-visible{outline:3px solid #3b52d966;outline-offset:2px}
+.cs-menuc{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}.cs-menuc>*{height:46px;min-width:0}.cs-menuc .cs-navl{border:1.5px solid #d9d2c3;background:#fff}
+.g-m .cs-menuc{margin:1rem 0 .4rem}
+@media (min-width:640px){header:has(>div:first-child .cs-navi) .cs-rech>:nth-child(n+2){display:none}header:has(>div:first-child .cs-navi) .cs-rech{padding:.5rem!important}}
+@media (min-width:1440px){header:has(>div:first-child .cs-navi)>div:first-child{max-width:84rem!important}header:has(>div:first-child .cs-navi) nav>button{padding-left:.6rem;padding-right:.6rem}header:has(>div:first-child .cs-navi) .g-nav{gap:1.7rem}}
+@media (max-width:1439px){header>div:first-child .cs-navl{display:none}}
+@media (min-width:1024px) and (max-width:1179px){header>div:first-child .cs-navi .material-symbols-outlined{display:none}header>div:first-child .cs-navi{padding:0 .95rem}header:has(>div:first-child .cs-navi) .cs-slogan{white-space:normal;width:7.8rem;line-height:1.25}header:has(>div:first-child .cs-navi)>div:first-child>div:last-child{gap:.5rem}header:has(>div:first-child .cs-navi) .g-nav{gap:1.3rem}}
+@media (max-width:519px){header>div:first-child .cs-navi .material-symbols-outlined{display:none}header>div:first-child .cs-navi{height:36px;padding:0 .7rem;font-size:.77rem}header:has(>div:first-child .cs-navi) .cs-slogan{white-space:normal;width:7.1rem;font-size:9.6px;line-height:1.25}header:has(>div:first-child .cs-navi)>div:first-child{gap:.4rem}header:has(>div:first-child .cs-navi)>div:first-child>div:last-child{gap:.3rem}}
+@media (max-width:379px){header>div:first-child .cs-navi{padding:0 .5rem;font-size:.7rem}header:has(>div:first-child .cs-navi) .cs-slogan{font-size:8.6px;width:6.3rem}}
+@media (max-width:345px){header:has(>div:first-child .cs-navi) .w-10{width:32px;height:32px}header>div:first-child .cs-navi{padding:0 .4rem;font-size:.66rem}.g-top .g-menu{width:36px}}
+@media print{.cs-navi,.cs-navl{display:none}}
