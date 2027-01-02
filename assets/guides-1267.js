@@ -11,9 +11,13 @@
   /* menu du téléphone */
   var m = $(".g-menu"), nav = $("#g-m");
   if (m) {
-    var ouvrir = function (o) { nav.hidden = !o; m.setAttribute("aria-expanded", o); m.firstChild.textContent = o ? "close" : "menu"; };
-    m.addEventListener("click", function () { ouvrir(nav.hidden); });
-    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !nav.hidden) { ouvrir(false); m.focus(); } });
+    /* le panneau se déroule : il lui faut deux boîtes, une qui coupe et une qui porte les marges */
+    var coupe = el("div", "cs-mm-c"), bloc = el("div", "cs-mm-i"), ouvert = false;
+    while (nav.firstChild) bloc.appendChild(nav.firstChild);
+    coupe.appendChild(bloc); nav.appendChild(coupe); nav.classList.add("cs-mm"); nav.hidden = false;
+    var ouvrir = function (o) { ouvert = o; nav.classList.toggle("cs-mm-o", o); m.setAttribute("aria-expanded", o); };
+    m.addEventListener("click", function () { ouvrir(!ouvert); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && ouvert) { ouvrir(false); m.focus(); } });
   }
 
   /* compte ouvert : l'initiale remplace l'icône, comme sur le reste du site */
